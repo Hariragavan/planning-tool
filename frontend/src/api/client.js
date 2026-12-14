@@ -1,0 +1,48 @@
+const BASE = '/api';
+
+async function request(path, options = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export const api = {
+  getState: () => request('/state'),
+  resetDemo: () => request('/reset', { method: 'POST' }),
+  updateLineCap: (id, process, cap) =>
+    request(`/lines/${id}`, { method: 'PUT', body: JSON.stringify({ process, cap }) }),
+  createOrder: (order) =>
+    request('/orders', { method: 'POST', body: JSON.stringify(order) }),
+  bulkOrders: (rows) =>
+    request('/orders/bulk', { method: 'POST', body: JSON.stringify({ rows }) }),
+  assignSchedule: (payload) =>
+    request('/schedules/assign', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSchedule: (process, lineId, index, payload) =>
+    request(`/schedules/${process}/${lineId}/${index}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteSchedule: (process, lineId, index) =>
+    request(`/schedules/${process}/${lineId}/${index}`, { method: 'DELETE' }),
+  applyAIPlan: (process, assignments) =>
+    request('/schedules/ai-apply', { method: 'POST', body: JSON.stringify({ process, assignments }) }),
+  addHoliday: (date, name) =>
+    request('/holidays', { method: 'POST', body: JSON.stringify({ date, name }) }),
+  deleteHoliday: (date) =>
+    request(`/holidays/${date}`, { method: 'DELETE' }),
+  createColourWise: (row) =>
+    request('/colour-wise', { method: 'POST', body: JSON.stringify(row) }),
+  bulkColourWise: (rows) =>
+    request('/colour-wise/bulk', { method: 'POST', body: JSON.stringify({ rows }) }),
+  createInvoice: (row) =>
+    request('/invoices', { method: 'POST', body: JSON.stringify(row) }),
+  bulkInvoices: (rows) =>
+    request('/invoices/bulk', { method: 'POST', body: JSON.stringify({ rows }) }),
+  upsertLockedDaily: (lockKey, qty, locked = true) =>
+    request('/locked-daily', { method: 'PUT', body: JSON.stringify({ lockKey, qty, locked }) }),
+  deleteLockedDaily: (lockKey) =>
+    request(`/locked-daily/${encodeURIComponent(lockKey)}`, { method: 'DELETE' })
+};
