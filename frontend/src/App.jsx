@@ -399,8 +399,6 @@ export default function App() {
         {activeTab === 'planning' && (
           <LinePlanner
             state={state}
-            activeProcess={activeProcess}
-            onSwitchProcess={setActiveProcess}
             dockSearch={dockSearch}
             onDockSearchChange={setDockSearch}
             onOpenQuickStyle={() => setQuickStyleOpen(true)}
@@ -504,6 +502,14 @@ export default function App() {
         target={uploadTarget}
         onClose={() => setUploadTarget(null)}
         onImport={handleBulkImport}
+        onImportExcelRows={async (rows) => {
+          if (rows?.length) {
+            await api.bulkOrders(rows);
+            await refreshState();
+            showToast(`Imported ${rows.length} Excel rows into Orders In Hand!`, 'success');
+          }
+          setUploadTarget(null);
+        }}
       />
 
       <GenericFormModal

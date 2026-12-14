@@ -14,16 +14,8 @@ import {
   simulateDropOnLine
 } from '../utils/scheduler';
 
-const PROCESSES = [
-  { id: 'Cutting', label: '✂️ Cutting' },
-  { id: 'Sewing', label: '🧵 Sewing' },
-  { id: 'Checking', label: '✅ Checking' }
-];
-
 export default function LinePlanner({
   state,
-  activeProcess,
-  onSwitchProcess,
   dockSearch,
   onDockSearchChange,
   onOpenQuickStyle,
@@ -31,6 +23,7 @@ export default function LinePlanner({
   onUpdateLineCap,
   onEditScheduledBar
 }) {
+  const activeProcess = 'Sewing';
   const [draggedOcNo, setDraggedOcNo] = useState(null);
   const [dragPreview, setDragPreview] = useState({});
 
@@ -110,20 +103,9 @@ export default function LinePlanner({
       {/* Top Control Strip */}
       <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-xs p-4 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Process</span>
-          {PROCESSES.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => onSwitchProcess(p.id)}
-              className={`px-4 py-2 rounded-full text-xs font-bold transition-all border ${
-                activeProcess === p.id
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+          <span className="px-4 py-2 rounded-full text-xs font-bold bg-blue-600 text-white shadow-sm">
+            🧵 Sewing Line Planner
+          </span>
           <span className="hidden md:inline-flex items-center gap-1.5 ml-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-[11px] font-medium text-slate-600">
             <Calendar className="w-3.5 h-3.5 text-blue-600" />
             Plan Start: <strong className="text-slate-900">12-12-2026</strong> (Sundays & Holidays Auto-Skipped)
@@ -361,7 +343,7 @@ export default function LinePlanner({
                               <span className="px-1.5 py-0.5 rounded bg-black/20 text-[9px] font-bold shrink-0">{tagTxt}</span>
                             </div>
                             <div className="text-[10px] opacity-90 truncate">
-                              {formatNum(it.qty)} pcs • {formatNum(it.dailyCap)}/d • Del {isoToDDMMYYYY(it.delDate).slice(0, 5)}
+                              {formatNum(it.qty)} pcs • {it.workingDays}d ({isoToDDMMYYYY(it.startDate).slice(0, 5)}→{isoToDDMMYYYY(it.endDate).slice(0, 5)})
                             </div>
                           </div>
                         );

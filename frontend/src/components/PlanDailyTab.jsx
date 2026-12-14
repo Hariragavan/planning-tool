@@ -2,30 +2,27 @@ import { useState } from 'react';
 import { computeLineSchedule, isoToDDMMYYYY } from '../utils/scheduler';
 
 export default function PlanDailyTab({ state, onUpdateDailyQty, onToggleDailyLock }) {
-  const [procFilter, setProcFilter] = useState('ALL');
   const [lineFilter, setLineFilter] = useState('ALL');
 
   const allRows = [];
   const mpByDate = {};
 
-  ['Cutting', 'Sewing', 'Checking'].forEach((proc) => {
-    state.lines.forEach((line) => {
-      const sched = computeLineSchedule(state, line.id, proc);
-      sched.items.forEach((item) => {
-        item.dailyBreakdown.forEach((d) => {
-          if (proc === 'Sewing') mpByDate[d.date] = (mpByDate[d.date] || 0) + Number(item.mpDay);
-          if ((procFilter === 'ALL' || procFilter === proc) && (lineFilter === 'ALL' || String(line.id) === lineFilter)) {
-            allRows.push({
-              ...d,
-              process: proc,
-              lineId: line.id,
-              lineName: line.name,
-              ocNo: item.ocNo,
-              style: item.style,
-              mp: proc === 'Sewing' ? item.mpDay : '-'
-            });
-          }
-        });
+  state.lines.forEach((line) => {
+    const sched = computeLineSchedule(state, line.id, 'Sewing');
+    sched.items.forEach((item) => {
+      item.dailyBreakdown.forEach((d) => {
+        mpByDate[d.date] = (mpByDate[d.date] || 0) + Number(item.mpDay);
+        if (lineFilter === 'ALL' || String(line.id) === lineFilter) {
+          allRows.push({
+            ...d,
+            process: 'Sewing',
+            lineId: line.id,
+            lineName: line.name,
+            ocNo: item.ocNo,
+            style: item.style,
+            mp: item.mpDay
+          });
+        }
       });
     });
   });
@@ -61,16 +58,6 @@ export default function PlanDailyTab({ state, onUpdateDailyQty, onToggleDailyLoc
           </div>
           <div className="flex items-center gap-2">
             <select
-              value={procFilter}
-              onChange={(e) => setProcFilter(e.target.value)}
-              className="px-3.5 py-1.5 text-xs rounded-full border border-slate-300 bg-white font-medium"
-            >
-              <option value="ALL">All Processes</option>
-              <option value="Cutting">Cutting</option>
-              <option value="Sewing">Sewing</option>
-              <option value="Checking">Checking</option>
-            </select>
-            <select
               value={lineFilter}
               onChange={(e) => setLineFilter(e.target.value)}
               className="px-3.5 py-1.5 text-xs rounded-full border border-slate-300 bg-white font-medium"
@@ -89,10 +76,11 @@ export default function PlanDailyTab({ state, onUpdateDailyQty, onToggleDailyLoc
               <tr>
                 <th className="px-4 py-3">Date</th>
                 <th className="px-4 py-3">Line</th>
-                <th className="px-4 py-3">Process</th>
                 <th className="px-4 py-3">OC NO</th>
                 <th className="px-4 py-3">Style No</th>
+                <th className="px-4 py-3 text-right">Target (incl. Carry-Over)</th>
                 <th className="px-4 py-3 text-right">Planned Qty (Inline Edit)</th>
+                <th className="px-4 py-3 text-right">Shortage → Next Day</th>
                 <th className="px-4 py-3 text-right">Sewing MP/Day</th>
                 <th className="px-4 py-3 text-center">Lock Status</th>
               </tr>
@@ -102,9 +90,14 @@ export default function PlanDailyTab({ state, onUpdateDailyQty, onToggleDailyLoc
                 <tr key={r.lockKey} className={`hover:bg-slate-50 ${r.locked ? 'bg-amber-50/70' : ''}`}>
                   <td className="px-4 py-2 font-semibold">{isoToDDMMYYYY(r.date)}</td>
                   <td className="px-4 py-2 font-semibold">{r.lineName}</td>
-                  <td className="px-4 py-2">{r.process}</td>
                   <td className="px-4 py-2 text-blue-700 font-medium">{r.ocNo}</td>
                   <td className="px-4 py-2">{r.style}</td>
+                  <td className="px-4 py-2 text-right font-semibold text-slate-700">
+                    {r.targetQty}
+                    {r.carryOverApplied > 0 && (
+                      <span className="ml-1 text-[10px] text-amber-600 font-bold">(+{r.carryOverApplied})</span>
+                    )}
+                  </td>
                   <td className="px-4 py-2 text-right">
                     <input
                       type="number"
@@ -120,6 +113,9 @@ export default function PlanDailyTab({ state, onUpdateDailyQty, onToggleDailyLoc
                       }}
                       className="w-24 px-2 py-1 text-right rounded-lg border border-slate-300 font-bold text-xs bg-white"
                     />
+                  </td>
+                  <td className="px-4 py-2 text-right font-bold">
+                    {r.shortage > 0 ? <span className="text-red-600">+{r.shortage}</span> : <span className="text-slate-400">0</span>}
                   </td>
                   <td className="px-4 py-2 text-right font-semibold">{r.mp}</td>
                   <td className="px-4 py-2 text-center">

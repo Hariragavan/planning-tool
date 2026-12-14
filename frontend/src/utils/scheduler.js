@@ -97,6 +97,7 @@ export function computeLineSchedule(state, lineId, process, customQueue = null) 
     const startDate = nextWorkingDay(requestedStart, state.holidays);
 
     let remaining = qty;
+    let carryOverShortage = 0;
     let cur = startDate;
     let endDate = startDate;
     const dailyBreakdown = [];
@@ -106,9 +107,19 @@ export function computeLineSchedule(state, lineId, process, customQueue = null) 
       if (isWorkingDay(cur, state.holidays)) {
         const lockKey = `${process}|${lineId}|${order.ocNo}|${cur}`;
         const locked = state.lockedDaily?.[lockKey];
-        const planned = locked ? Number(locked.qty) : Math.min(dailyCap, remaining);
-        const actualDayQty = Math.max(0, planned);
-        dailyBreakdown.push({ date: cur, qty: actualDayQty, locked: !!locked, lockKey });
+        const dayTarget = Math.min(remaining, dailyCap + carryOverShortage);
+        const actualDayQty = locked ? Math.max(0, Number(locked.qty)) : dayTarget;
+        const shortage = Math.max(0, dayTarget - actualDayQty);
+        dailyBreakdown.push({
+          date: cur,
+          targetQty: dayTarget,
+          qty: actualDayQty,
+          shortage,
+          carryOverApplied: carryOverShortage,
+          locked: !!locked,
+          lockKey
+        });
+        carryOverShortage = shortage;
         remaining -= actualDayQty;
         endDate = cur;
         if (remaining <= 0) break;

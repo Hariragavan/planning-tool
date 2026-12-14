@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
-import { formatNum, isoToDDMMYYYY } from '../utils/scheduler';
+import * as XLSX from 'xlsx';
+import { formatNum, isoToDDMMYYYY, ddmmyyyyToISO, PLAN_START_ISO } from '../utils/scheduler';
 
 export function DelayAlertOverlay({ alertData, onDismiss, onAutoPlace }) {
   if (!alertData) return null;
@@ -292,45 +293,118 @@ export function QuickStyleModal({ open, onClose, onSubmit }) {
   );
 }
 
-export function UploadModal({ target, onClose, onImport }) {
+export function UploadModal({ target, onClose, onImport, onImportExcelRows }) {
   const [text, setText] = useState('');
+  const [excelRows, setExcelRows] = useState(null);
+  const [fileName, setFileName] = useState('');
   if (!target) return null;
+
+  const normalizeExcelDate = (val, fallback = PLAN_START_ISO) => {
+    if (!val) return fallback;
+    if (typeof val === 'number') {
+      const dt = XLSX.SSF.parse_date_code(val);
+      if (dt) {
+        return `${dt.y}-${String(dt.m).padStart(2, '0')}-${String(dt.d).padStart(2, '0')}`;
+      }
+    }
+    return ddmmyyyyToISO(String(val));
+  };
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setText(String(ev.target?.result || ''));
-    reader.readAsText(file);
+    setFileName(file.name);
+
+    if (/\.(xlsx|xls)$/i.test(file.name)) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const wb = XLSX.read(ev.target.result, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const json = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+        if (target === 'orders') {
+          const mapped = json.map((row, idx) => {
+            const get = (...keys) => {
+              for (const k of Object.keys(row)) {
+                if (keys.some((pattern) => k.toLowerCase().includes(pattern))) return row[k];
+              }
+              return '';
+            };
+            const ordQty = Number(String(get('ord qty', 'order qty', 'qty') || 1000).replace(/,/g, '')) || 1000;
+            const prodQty = Number(String(get('prod qty', 'production qty') || ordQty).replace(/,/g, '')) || ordQty;
+            return {
+              buyer: String(get('buyer') || 'BUYER').trim(),
+              dept: String(get('dept', 'department') || 'BOYS').trim(),
+              merch: String(get('merch') || 'MERCH').trim(),
+              type: String(get('ord type', 'order type', 'type') || 'EXPORT ORDER').trim(),
+              ocNo: String(get('oc no', 'ocno', 'oc') || `CTC/XLS/${Date.now() + idx}`).trim(),
+              style: String(get('style') || 'STYLE-XLS').trim(),
+              po: String(get('po num', 'po') || '---').trim(),
+              ordDate: normalizeExcelDate(get('ord date', 'order date'), PLAN_START_ISO),
+              delDate: normalizeExcelDate(get('del date', 'delivery'), '2027-01-10'),
+              ordQty,
+              prodQty,
+              uom: String(get('uom') || 'PCS').trim(),
+              shipped: Number(String(get('shipped') || 0).replace(/,/g, '')) || 0,
+              bal: Number(String(get('ship bal', 'bal') || ordQty).replace(/,/g, '')) || ordQty,
+              unit: String(get('prod unit', 'unit') || 'HO').trim(),
+              shipStatus: String(get('ship status') || 'PENDING').trim(),
+              status: String(get('order status', 'status') || 'Open').trim() === 'Closed' ? 'Closed' : 'Open'
+            };
+          });
+          setExcelRows(mapped);
+          setText(`Loaded ${mapped.length} rows from Excel sheet "${wb.SheetNames[0]}". Click "Import Rows" to save.`);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    } else {
+      setExcelRows(null);
+      const reader = new FileReader();
+      reader.onload = (ev) => setText(String(ev.target?.result || ''));
+      reader.readAsText(file);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-900/60 flex items-center justify-center p-4">
       <div className="bg-white max-w-2xl w-full rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-          <h3 className="font-bold text-sm text-slate-900">Bulk Upload CSV / TSV ({target.toUpperCase()})</h3>
+          <h3 className="font-bold text-sm text-slate-900">Upload Excel (.xlsx/.xls) or CSV / TSV ({target.toUpperCase()})</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-5 space-y-4 text-xs">
           <input
             type="file"
-            accept=".csv,.tsv,.txt"
+            accept=".xlsx,.xls,.csv,.tsv,.txt"
             onChange={handleFile}
             className="text-xs file:mr-3 file:py-2 file:px-3 file:rounded-full file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold hover:file:bg-blue-100"
           />
+          {excelRows && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+              ✅ Analyzed {fileName}: {excelRows.length} order rows ready to import into Orders In Hand.
+            </div>
+          )}
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Or Paste Excel (Tab-Separated) / CSV Rows:</label>
             <textarea
               rows="6"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setExcelRows(null);
+                setText(e.target.value);
+              }}
               placeholder="Paste rows directly from Excel or CSV..."
               className="w-full p-3 rounded-xl border border-slate-300 font-mono text-[11px] focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold">Cancel</button>
-            <button onClick={() => onImport(text)} className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold">
+            <button
+              onClick={() => {
+                if (excelRows && onImportExcelRows) onImportExcelRows(excelRows);
+                else onImport(text);
+              }}
+              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold"
+            >
               Import Rows
             </button>
           </div>
