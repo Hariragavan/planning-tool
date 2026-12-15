@@ -14,7 +14,7 @@ export async function syncFromIoT(targetDate) {
   const baseUrl = (iot?.baseUrl && iot.baseUrl.trim()) ? iot.baseUrl.trim() : DEFAULT_IOT_BASE;
   const url = baseUrl.includes('?')
     ? baseUrl
-    : `${baseUrl}?date=${dateStr}&unit_name=Esstee%20Unit-1&floor_no=floor1&date2=${dateStr}`;
+    : `${baseUrl}?date=${dateStr}&unit_name=Esstee&floor_no=Unit-1%20Prepration&date2=${dateStr}`;
 
   try {
     const headers = { 'Content-Type': 'application/json' };
@@ -48,6 +48,13 @@ export async function syncFromIoT(targetDate) {
         const matchedOrder = allOrders.find((o) => norm(o.style) === norm(style));
         const ocNo = matchedOrder ? matchedOrder.ocNo : style;
 
+        // Extract h1..h10 hourly pcs from payload.data[lineKey][rawStyle][0]
+        const hourlyObj = payload.data?.[lineKey]?.[rawStyle]?.[0] || {};
+        const hourlyOutput = [];
+        for (let h = 1; h <= 10; h++) {
+          hourlyOutput.push(Number(hourlyObj[`h${h}`]?.pcs ?? 0));
+        }
+
         await DailyProduction.findOneAndUpdate(
           { lineId, ocNo, date: syncDate },
           {
@@ -56,7 +63,7 @@ export async function syncFromIoT(targetDate) {
             style,
             date: syncDate,
             actualQty: pcsCount,
-            hourlyOutput: [],
+            hourlyOutput,
             source: 'iot'
           },
           { upsert: true, new: true }

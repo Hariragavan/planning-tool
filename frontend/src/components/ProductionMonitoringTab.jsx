@@ -91,21 +91,27 @@ export default function ProductionMonitoringTab({ state, onSyncIoT, onRecordManu
                 <th className="px-3 py-2">Line</th>
                 <th className="px-3 py-2">OC NO</th>
                 <th className="px-3 py-2">Style</th>
-                <th className="px-3 py-2 text-right">Actual Qty</th>
+                <th className="px-3 py-2 text-right">Total Output (Pcs)</th>
+                <th className="px-3 py-2">Hourly Output (H1–H10)</th>
                 <th className="px-3 py-2">Source</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(state.dailyProduction || []).length === 0 ? (
-                <tr><td colSpan="6" className="px-4 py-6 text-center text-slate-400">No IoT or manual production records yet. Configure IoT API in Master Settings or record actuals above.</td></tr>
+                <tr><td colSpan="7" className="px-4 py-6 text-center text-slate-400">No IoT or manual production records yet. Click Sync IoT Now or record actuals above.</td></tr>
               ) : (
                 state.dailyProduction.map((d) => (
                   <tr key={d._id || `${d.lineId}-${d.ocNo}-${d.date}`}>
                     <td className="px-3 py-2 font-semibold">{isoToDDMMYYYY(d.date)}</td>
-                    <td className="px-3 py-2">Line {d.lineId}</td>
+                    <td className="px-3 py-2 font-bold">Line {d.lineId}</td>
                     <td className="px-3 py-2 text-blue-700 font-medium">{d.ocNo}</td>
-                    <td className="px-3 py-2">{d.style}</td>
-                    <td className="px-3 py-2 text-right font-bold">{formatNum(d.actualQty)}</td>
+                    <td className="px-3 py-2 font-semibold">{d.style}</td>
+                    <td className="px-3 py-2 text-right font-black text-slate-900">{formatNum(d.actualQty)}</td>
+                    <td className="px-3 py-2 text-[11px] text-slate-600">
+                      {Array.isArray(d.hourlyOutput) && d.hourlyOutput.length > 0
+                        ? d.hourlyOutput.map((v, idx) => `H${idx + 1}:${v}`).join(' · ')
+                        : '-'}
+                    </td>
                     <td className="px-3 py-2 uppercase text-[10px] font-bold text-slate-500">{d.source}</td>
                   </tr>
                 ))

@@ -352,6 +352,20 @@ router.post('/imports/excel', async (req, res, next) => {
         await Order.create(r);
         insertedCount++;
       }
+      if (r.lineId && Number(r.lineId) >= 1 && Number(r.lineId) <= 10) {
+        const alreadyScheduled = await Schedule.findOne({ process: 'Sewing', ocNo: r.ocNo });
+        if (!alreadyScheduled) {
+          const count = await Schedule.countDocuments({ process: 'Sewing', lineId: Number(r.lineId) });
+          await Schedule.create({
+            process: 'Sewing',
+            lineId: Number(r.lineId),
+            orderIndex: count,
+            ocNo: r.ocNo,
+            dailyCapOverride: r.dailyPlannedQty ? Number(r.dailyPlannedQty) : null,
+            startOverride: r.plannedStartDate || null
+          });
+        }
+      }
     }
 
     await recordScheduleVersion({

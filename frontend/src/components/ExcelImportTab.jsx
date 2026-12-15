@@ -37,6 +37,7 @@ export default function ExcelImportTab({ importsHistory = [], onConfirmImport })
   };
 
   const [matrixRows, setMatrixRows] = useState(null);
+  const [matrixMeta, setMatrixMeta] = useState(null);
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -65,11 +66,15 @@ export default function ExcelImportTab({ importsHistory = [], onConfirmImport })
         }
 
         const orderMap = new Map();
+        const dateRows = [];
         for (let r = 2; r < aoa.length; r++) {
           const row = aoa[r] || [];
           const rawDate = row[0];
           if (!rawDate) continue;
           const dateISO = normalizeDate(rawDate, PLAN_START_ISO);
+          const cells = {};
+          let totalPlanQty = 0;
+          let hasAnyData = false;
 
           for (const blk of lineBlocks) {
             const ioNo = String(row[blk.startCol] || '').trim();
@@ -77,6 +82,10 @@ export default function ExcelImportTab({ importsHistory = [], onConfirmImport })
             const ordQty = Number(String(row[blk.startCol + 2] || 0).replace(/,/g, '')) || 0;
             const planQty = Number(String(row[blk.startCol + 3] || 0).replace(/,/g, '')) || 0;
             if (!ioNo || !style || ordQty <= 0) continue;
+
+            hasAnyData = true;
+            cells[blk.lineId] = { ioNo, style, ordQty, planQty };
+            totalPlanQty += planQty;
 
             const key = `${blk.lineId}|${ioNo}`;
             if (!orderMap.has(key)) {
@@ -99,16 +108,22 @@ export default function ExcelImportTab({ importsHistory = [], onConfirmImport })
               if (dateISO > existing.delDate) existing.delDate = dateISO;
             }
           }
+
+          if (hasAnyData) {
+            dateRows.push({ dateISO, cells, totalPlanQty });
+          }
         }
 
         const extracted = Array.from(orderMap.values());
         setMatrixRows(extracted);
+        setMatrixMeta({ lineBlocks, dateRows });
         setHeaders([]);
         setRawRows([]);
         return;
       }
 
       setMatrixRows(null);
+      setMatrixMeta(null);
       const json = XLSX.utils.sheet_to_json(sheet, { defval: '' });
       if (json.length > 0) {
         const cols = Object.keys(json[0]);
@@ -134,7 +149,8 @@ export default function ExcelImportTab({ importsHistory = [], onConfirmImport })
       if (mon) {
         const day = mmmMatch[1].padStart(2, '0');
         const yrRaw = mmmMatch[3];
-        const yr = yrRaw ? (yrRaw.length === 2 ? `20${yrRaw}` : yrRaw) : '2026';
+        const defaultYr = (mon === '01' || mon === '02' || mon === '03') ? '2027' : '2026';
+        const yr = yrRaw ? (yrRaw.length === 2 ? `20${yrRaw}` : yrRaw) : defaultYr;
         return `${yr}-${mon}-${day}`;
       }
     }
@@ -220,29 +236,45 @@ export default function ExcelImportTab({ importsHistory = [], onConfirmImport })
                 {importing ? 'Importing...' : `Confirm Import (${matrixRows.length} Orders)`}
               </button>
             </div>
-            <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-64">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600 sticky top-0">
+            <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-80">
+              <table className="w-full text-left text-[11px] border-collapse whitespace-nowrap">
+                <thead className="bg-blue-50 border-b border-slate-300 font-bold text-slate-800 sticky top-0 z-10">
                   <tr>
-                    <th className="px-3 py-2">Line</th>
-                    <th className="px-3 py-2">IO.NO</th>
-                    <th className="px-3 py-2">STYLE NO</th>
-                    <th className="px-3 py-2 text-right">ORDER QTY</th>
-                    <th className="px-3 py-2 text-right">PLAN QTY/DAY</th>
-                    <th className="px-3 py-2">Start Date</th>
-                    <th className="px-3 py-2">End Date</th>
+                    <th rowSpan={2} className="px-2.5 py-2 border-r border-slate-300 text-center">DATE</th>
+                    {matrixMeta?.lineBlocks.map((blk) => (
+                      <th key={blk.lineId} colSpan={4} className="px-2 py-1.5 border-r border-b border-slate-300 text-center">
+                        LINE - {blk.lineId}
+                      </th>
+                    ))}
+                    <th rowSpan={2} className="px-2.5 py-2 text-center">TOTAL</th>
+                  </tr>
+                  <tr>
+                    {matrixMeta?.lineBlocks.map((blk) => (
+                      <>
+                        <th key={`${blk.lineId}-io`} className="px-2 py-1 border-r border-slate-200 text-center">IO.NO</th>
+                        <th key={`${blk.lineId}-st`} className="px-2 py-1 border-r border-slate-200 text-center">STYLE NO</th>
+                        <th key={`${blk.lineId}-oq`} className="px-2 py-1 border-r border-slate-200 text-right">ORDER QTY</th>
+                        <th key={`${blk.lineId}-pq`} className="px-2 py-1 border-r border-slate-300 text-right">PLAN QTY</th>
+                      </>
+                    ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {matrixRows.slice(0, 40).map((r, i) => (
-                    <tr key={i}>
-                      <td className="px-3 py-1.5 font-semibold">Line {r.lineId}</td>
-                      <td className="px-3 py-1.5 font-semibold text-blue-700">{r.ocNo}</td>
-                      <td className="px-3 py-1.5">{r.style}</td>
-                      <td className="px-3 py-1.5 text-right">{formatNum(r.ordQty)}</td>
-                      <td className="px-3 py-1.5 text-right">{formatNum(r.dailyPlannedQty)}</td>
-                      <td className="px-3 py-1.5">{r.plannedStartDate}</td>
-                      <td className="px-3 py-1.5">{r.delDate}</td>
+                <tbody className="divide-y divide-slate-200">
+                  {matrixMeta?.dateRows.slice(0, 60).map((dr, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50">
+                      <td className="px-2.5 py-1.5 border-r border-slate-300 font-semibold text-center">{dr.dateISO}</td>
+                      {matrixMeta.lineBlocks.map((blk) => {
+                        const c = dr.cells[blk.lineId];
+                        return (
+                          <>
+                            <td key={`${blk.lineId}-io`} className="px-2 py-1.5 border-r border-slate-200 text-center font-semibold text-blue-700">{c?.ioNo || ''}</td>
+                            <td key={`${blk.lineId}-st`} className="px-2 py-1.5 border-r border-slate-200">{c?.style || ''}</td>
+                            <td key={`${blk.lineId}-oq`} className="px-2 py-1.5 border-r border-slate-200 text-right">{c ? formatNum(c.ordQty) : ''}</td>
+                            <td key={`${blk.lineId}-pq`} className="px-2 py-1.5 border-r border-slate-300 text-right font-semibold">{c ? formatNum(c.planQty) : ''}</td>
+                          </>
+                        );
+                      })}
+                      <td className="px-2.5 py-1.5 text-right font-bold text-slate-900">{formatNum(dr.totalPlanQty)}</td>
                     </tr>
                   ))}
                 </tbody>
