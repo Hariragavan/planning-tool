@@ -22,13 +22,17 @@ app.use((err, req, res, next) => {
 async function start() {
   await connectDB();
   await ensureSeeded();
-  app.listen(PORT, () => {
-    console.log(`CTC Planning Backend running on http://localhost:${PORT}`);
-    syncFromIoT().catch((e) => console.error('Initial IoT sync:', e.message));
-    setInterval(() => {
-      syncFromIoT().catch((e) => console.error('Scheduled IoT sync:', e.message));
-    }, 5 * 60 * 1000);
-  });
+  if (!process.env.VERCEL) {
+    app.listen(PORT, () => {
+      console.log(`CTC Planning Backend running on http://localhost:${PORT}`);
+      syncFromIoT().catch((e) => console.error('Initial IoT sync:', e.message));
+      setInterval(() => {
+        syncFromIoT().catch((e) => console.error('Scheduled IoT sync:', e.message));
+      }, 5 * 60 * 1000);
+    });
+  }
 }
 
 start();
+
+export default app;
