@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { computeLineSchedule, isoToDDMMYYYY } from '../utils/scheduler';
+import { computeLineSchedule, isoToDDMMYYYY, PLAN_START_ISO } from '../utils/scheduler';
 
 export default function PlanDailyTab({ state, onUpdateDailyQty, onToggleDailyLock }) {
   const [lineFilter, setLineFilter] = useState('ALL');
@@ -11,6 +11,7 @@ export default function PlanDailyTab({ state, onUpdateDailyQty, onToggleDailyLoc
     const sched = computeLineSchedule(state, line.id, 'Sewing');
     sched.items.forEach((item) => {
       item.dailyBreakdown.forEach((d) => {
+        if (d.date < PLAN_START_ISO) return;
         mpByDate[d.date] = (mpByDate[d.date] || 0) + Number(item.mpDay);
         if (lineFilter === 'ALL' || String(line.id) === lineFilter) {
           allRows.push({

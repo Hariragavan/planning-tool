@@ -27,9 +27,6 @@ export default function LinePlanner({
   const [draggedOcNo, setDraggedOcNo] = useState(null);
   const [dragPreview, setDragPreview] = useState({});
 
-  const dates = [];
-  for (let i = 0; i < GANTT_DAYS; i++) dates.push(addDaysISO(PLAN_START_ISO, i));
-
   let totalScheduled = 0;
   let onTimeCount = 0;
   let totalPlannedPcs = 0;
@@ -47,6 +44,12 @@ export default function LinePlanner({
     });
     return sched;
   });
+
+  // Start Gantt from today's date (15-12-2026)
+  const ganttStartISO = PLAN_START_ISO;
+
+  const dates = [];
+  for (let i = 0; i < GANTT_DAYS; i++) dates.push(addDaysISO(ganttStartISO, i));
 
   const allUnplanned = state.orders.filter((o) => o.status === 'Open' && !assignedOcSet.has(o.ocNo));
   const filteredUnplanned = allUnplanned.filter((o) =>
@@ -108,7 +111,7 @@ export default function LinePlanner({
           </span>
           <span className="hidden md:inline-flex items-center gap-1.5 ml-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-[11px] font-medium text-slate-600">
             <Calendar className="w-3.5 h-3.5 text-blue-600" />
-            Plan Start: <strong className="text-slate-900">12-12-2026</strong> (Sundays & Holidays Auto-Skipped)
+            Plan Start: <strong className="text-slate-900">15-12-2026</strong> (Sundays & Holidays Auto-Skipped)
           </span>
         </div>
 
@@ -152,7 +155,7 @@ export default function LinePlanner({
             </span>
             <div>
               <h2 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2">
-                Unplanned Styles Dock
+                Upcoming Styles Dock (Drag &amp; Drop)
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-700">{allUnplanned.length}</span>
               </h2>
               <p className="text-[11px] text-slate-500">Drag any style card below directly onto Lines 1–10. Green = Fits on time, Red = Blocked Delay.</p>
@@ -314,8 +317,8 @@ export default function LinePlanner({
                       ))}
 
                       {sched.items.map((it) => {
-                        const startIdx = Math.max(0, diffDaysISO(PLAN_START_ISO, it.startDate));
-                        const endIdx = Math.min(GANTT_DAYS - 1, diffDaysISO(PLAN_START_ISO, it.endDate));
+                        const startIdx = Math.max(0, diffDaysISO(ganttStartISO, it.startDate));
+                        const endIdx = Math.min(GANTT_DAYS - 1, diffDaysISO(ganttStartISO, it.endDate));
                         if (startIdx >= GANTT_DAYS) return null;
                         const spanCols = Math.max(1, endIdx - startIdx + 1);
                         const leftPct = (startIdx / GANTT_DAYS) * 100;

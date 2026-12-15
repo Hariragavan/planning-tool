@@ -44,5 +44,23 @@ export const api = {
   upsertLockedDaily: (lockKey, qty, locked = true) =>
     request('/locked-daily', { method: 'PUT', body: JSON.stringify({ lockKey, qty, locked }) }),
   deleteLockedDaily: (lockKey) =>
-    request(`/locked-daily/${encodeURIComponent(lockKey)}`, { method: 'DELETE' })
+    request(`/locked-daily/${encodeURIComponent(lockKey)}`, { method: 'DELETE' }),
+  login: (username, password) =>
+    request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  importExcel: (payload) =>
+    request('/imports/excel', { method: 'POST', body: JSON.stringify(payload) }),
+  syncIoT: () =>
+    request('/iot/sync', { method: 'POST' }),
+  recordDailyProduction: (payload) =>
+    request('/production/daily', { method: 'POST', body: JSON.stringify(payload) }),
+  syncAlerts: (alerts) =>
+    request('/alerts/sync', { method: 'POST', body: JSON.stringify({ alerts }) }),
+  resolveAlert: (id, resolvedBy) =>
+    request(`/alerts/${id}/resolve`, { method: 'PUT', body: JSON.stringify({ resolvedBy }) }),
+  updateSettings: (payload) =>
+    request('/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+  createUser: (payload) =>
+    request('/users', { method: 'POST', body: JSON.stringify(payload) }),
+  getTnaStatus: (ocNo) =>
+    request(`/tna/${encodeURIComponent(ocNo)}`)
 };

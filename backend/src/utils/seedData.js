@@ -5,6 +5,8 @@ import Holiday from '../models/Holiday.js';
 import ColourWise from '../models/ColourWise.js';
 import Invoice from '../models/Invoice.js';
 import LockedDaily from '../models/LockedDaily.js';
+import User from '../models/User.js';
+import MasterSettings from '../models/MasterSettings.js';
 
 export const INITIAL_HOLIDAYS = [
   { date: '2026-12-25', name: 'Christmas' },
@@ -99,12 +101,7 @@ export async function resetDatabase() {
   ]);
 
   await Promise.all([
-    Line.insertMany(INITIAL_LINES),
-    Order.insertMany(INITIAL_ORDERS),
-    Schedule.insertMany(INITIAL_SCHEDULES),
-    Holiday.insertMany(INITIAL_HOLIDAYS),
-    ColourWise.insertMany(INITIAL_COLOUR_WISE),
-    Invoice.insertMany(INITIAL_INVOICES)
+    Line.insertMany(INITIAL_LINES)
   ]);
 }
 
@@ -113,5 +110,19 @@ export async function ensureSeeded() {
   if (lineCount === 0) {
     console.log('Empty database detected. Seeding initial CTC Planning Tool data...');
     await resetDatabase();
+  }
+  const userCount = await User.countDocuments();
+  if (userCount === 0) {
+    await User.create({
+      username: 'admin',
+      passwordHash: 'admin123',
+      fullName: 'Production Manager',
+      role: 'admin',
+      active: true
+    });
+  }
+  const settingsCount = await MasterSettings.countDocuments({ key: 'default' });
+  if (settingsCount === 0) {
+    await MasterSettings.create({ key: 'default' });
   }
 }

@@ -6,19 +6,49 @@ import Holiday from '../models/Holiday.js';
 import ColourWise from '../models/ColourWise.js';
 import Invoice from '../models/Invoice.js';
 import LockedDaily from '../models/LockedDaily.js';
+import User from '../models/User.js';
+import PlanningImport from '../models/PlanningImport.js';
+import DailyProduction from '../models/DailyProduction.js';
+import ScheduleVersion from '../models/ScheduleVersion.js';
+import Alert from '../models/Alert.js';
+import MasterSettings from '../models/MasterSettings.js';
+import IntegrationSyncLog from '../models/IntegrationSyncLog.js';
+import { syncFromIoT } from '../services/iotService.js';
+import { getTnaReadinessStatus } from '../services/tnaService.js';
 import { resetDatabase } from '../utils/seedData.js';
 
 const router = express.Router();
 
+async function recordScheduleVersion({ changeType, changedBy = 'planner', reason = '', affectedOcNo = '', affectedLineId = null, summary = '' }) {
+  const latest = await ScheduleVersion.findOne({}).sort({ version: -1 }).lean();
+  const nextVer = (latest?.version || 0) + 1;
+  await ScheduleVersion.create({
+    version: nextVer,
+    changeType,
+    changedBy,
+    reason,
+    affectedOcNo,
+    affectedLineId,
+    summary
+  });
+}
+
 async function getHydratedState() {
-  const [lines, orders, schedulesRaw, holidays, colourWise, invoices, lockedRaw] = await Promise.all([
+  const [lines, orders, schedulesRaw, holidays, colourWise, invoices, lockedRaw, dailyProduction, planningImports, scheduleVersions, alerts, settings, syncLogs, users] = await Promise.all([
     Line.find({}).sort({ id: 1 }).lean(),
     Order.find({}).sort({ createdAt: -1 }).lean(),
     Schedule.find({}).sort({ orderIndex: 1 }).lean(),
     Holiday.find({}).sort({ date: 1 }).lean(),
     ColourWise.find({}).sort({ createdAt: -1 }).lean(),
     Invoice.find({}).sort({ createdAt: -1 }).lean(),
-    LockedDaily.find({}).lean()
+    LockedDaily.find({}).lean(),
+    DailyProduction.find({}).sort({ date: -1 }).lean(),
+    PlanningImport.find({}).sort({ createdAt: -1 }).limit(30).lean(),
+    ScheduleVersion.find({}).sort({ version: -1 }).limit(50).lean(),
+    Alert.find({}).sort({ createdAt: -1 }).lean(),
+    MasterSettings.findOne({ key: 'default' }).lean(),
+    IntegrationSyncLog.find({}).sort({ createdAt: -1 }).limit(20).lean(),
+    User.find({}, { passwordHash: 0 }).sort({ createdAt: 1 }).lean()
   ]);
 
   const schedules = { Cutting: {}, Sewing: {}, Checking: {} };
@@ -41,7 +71,22 @@ async function getHydratedState() {
     lockedDaily[l.lockKey] = { qty: l.qty, locked: l.locked };
   }
 
-  return { lines, orders, schedules, holidays, colourWise, invoices, lockedDaily };
+  return {
+    lines,
+    orders,
+    schedules,
+    holidays,
+    colourWise,
+    invoices,
+    lockedDaily,
+    dailyProduction,
+    planningImports,
+    scheduleVersions,
+    alerts,
+    settings,
+    syncLogs,
+    users
+  };
 }
 
 router.get('/health', (req, res) => {
@@ -258,6 +303,174 @@ router.delete('/locked-daily/:lockKey', async (req, res, next) => {
   try {
     await LockedDaily.deleteOne({ lockKey: decodeURIComponent(req.params.lockKey) });
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Auth (Single Login)
+router.post('/auth/login', async (req, res, next) => {
+  try {
+    const { username, password } = req.body;
+    const user = await User.findOne({ username: String(username || '').trim(), active: true }).lean();
+    if (!user || user.passwordHash !== String(password || '')) {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
+    res.json({
+      user: {
+        id: user._id,
+        username: user.username,
+        fullName: user.fullName,
+        role: user.role
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Excel Import with history & audit
+router.post('/imports/excel', async (req, res, next) => {
+  try {
+    const { fileName, sheetName, importedBy = 'admin', totalRows, validRows, skippedRows, columnMapping, unrecognizedColumns, rows } = req.body;
+    const importRecord = await PlanningImport.create({
+      fileName: fileName || 'upload.xlsx',
+      sheetName: sheetName || 'Sheet1',
+      importedBy,
+      totalRows: Number(totalRows) || 0,
+      validRows: Number(validRows) || 0,
+      skippedRows: Number(skippedRows) || 0,
+      columnMapping: columnMapping || {},
+      unrecognizedColumns: unrecognizedColumns || [],
+      rowsPreview: (rows || []).slice(0, 50)
+    });
+
+    let insertedCount = 0;
+    for (const r of rows || []) {
+      const existing = await Order.findOne({ ocNo: r.ocNo });
+      if (!existing) {
+        await Order.create(r);
+        insertedCount++;
+      }
+    }
+
+    await recordScheduleVersion({
+      changeType: 'excel_import',
+      changedBy: importedBy,
+      reason: `Excel import: ${fileName}`,
+      summary: `Imported ${insertedCount} new orders from ${fileName}`
+    });
+
+    res.status(201).json({ importRecord, insertedCount });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// IoT Sync & Actual Daily Production
+router.post('/iot/sync', async (req, res, next) => {
+  try {
+    const result = await syncFromIoT();
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/production/daily', async (req, res, next) => {
+  try {
+    const { lineId, ocNo, style, date, actualQty, hourlyOutput = [] } = req.body;
+    const doc = await DailyProduction.findOneAndUpdate(
+      { lineId: Number(lineId), ocNo: String(ocNo), date: String(date) },
+      {
+        lineId: Number(lineId),
+        ocNo: String(ocNo),
+        style: String(style || ''),
+        date: String(date),
+        actualQty: Number(actualQty) || 0,
+        hourlyOutput,
+        source: 'manual'
+      },
+      { upsert: true, new: true }
+    );
+    await recordScheduleVersion({
+      changeType: 'auto_recalc',
+      changedBy: req.body.changedBy || 'supervisor',
+      reason: `Actual production recorded: ${actualQty} pcs on ${date}`,
+      affectedOcNo: ocNo,
+      affectedLineId: Number(lineId),
+      summary: `Recorded ${actualQty} pcs for ${ocNo} on Line ${lineId} (${date})`
+    });
+    res.status(201).json(doc);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Alerts
+router.post('/alerts/sync', async (req, res, next) => {
+  try {
+    const items = Array.isArray(req.body.alerts) ? req.body.alerts : [];
+    for (const a of items) {
+      await Alert.findOneAndUpdate(
+        { fingerprint: a.fingerprint },
+        { $setOnInsert: a },
+        { upsert: true, new: true }
+      );
+    }
+    res.json({ ok: true, count: items.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/alerts/:id/resolve', async (req, res, next) => {
+  try {
+    const updated = await Alert.findByIdAndUpdate(
+      req.params.id,
+      { resolved: true, resolvedBy: req.body.resolvedBy || 'admin', resolvedAt: new Date() },
+      { new: true }
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Master Settings & Users
+router.put('/settings', async (req, res, next) => {
+  try {
+    const updated = await MasterSettings.findOneAndUpdate(
+      { key: 'default' },
+      { $set: req.body },
+      { upsert: true, new: true }
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/users', async (req, res, next) => {
+  try {
+    const { username, password, fullName, role } = req.body;
+    const created = await User.create({
+      username,
+      passwordHash: password || 'changeme123',
+      fullName: fullName || username,
+      role: role || 'planner'
+    });
+    res.status(201).json({ _id: created._id, username: created.username, fullName: created.fullName, role: created.role });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Future T&A Adapter
+router.get('/tna/:ocNo', async (req, res, next) => {
+  try {
+    const status = await getTnaReadinessStatus(req.params.ocNo);
+    res.json(status);
   } catch (err) {
     next(err);
   }

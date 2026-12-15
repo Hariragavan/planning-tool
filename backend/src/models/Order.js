@@ -17,7 +17,11 @@ const orderSchema = new mongoose.Schema({
   bal: { type: Number, default: 0 },
   unit: { type: String, default: 'HO' },
   shipStatus: { type: String, default: 'PENDING' },
-  status: { type: String, enum: ['Open', 'Closed'], default: 'Open' }
+  status: { type: String, enum: ['Open', 'Closed'], default: 'Open' },
+  difficulty: { type: String, enum: ['Easy', 'Medium', 'Hard'], default: 'Medium' },
+  priority: { type: String, enum: ['Normal', 'High', 'Urgent'], default: 'Normal' },
+  requiredStartDate: { type: String, default: '' },
+  remarks: { type: String, default: '' }
 }, { timestamps: true });
 
 export default mongoose.model('Order', orderSchema);

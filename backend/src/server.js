@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import { connectDB } from './config/db.js';
 import { ensureSeeded } from './utils/seedData.js';
+import { syncFromIoT } from './services/iotService.js';
 import apiRouter from './routes/api.js';
 
 const app = express();
@@ -23,6 +24,10 @@ async function start() {
   await ensureSeeded();
   app.listen(PORT, () => {
     console.log(`CTC Planning Backend running on http://localhost:${PORT}`);
+    syncFromIoT().catch((e) => console.error('Initial IoT sync:', e.message));
+    setInterval(() => {
+      syncFromIoT().catch((e) => console.error('Scheduled IoT sync:', e.message));
+    }, 5 * 60 * 1000);
   });
 }
 

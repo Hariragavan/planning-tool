@@ -5,21 +5,24 @@ import {
   computeLineSchedule,
   simulateDropOnLine,
   findBestAlternativeLine,
-  computeAIRecommendations,
   ddmmyyyyToISO,
-  isoToDDMMYYYY,
   formatNum
 } from './utils/scheduler';
+import LoginPage from './components/LoginPage';
 import Header from './components/Header';
+import DashboardTab from './components/DashboardTab';
+import ExcelImportTab from './components/ExcelImportTab';
+import LinePlanningTab from './components/LinePlanningTab';
+import ProductionMonitoringTab from './components/ProductionMonitoringTab';
+import PlanDailyTab from './components/PlanDailyTab';
+import AIAssistantTab from './components/AIAssistantTab';
 import LinePlanner from './components/LinePlanner';
 import OrdersTab from './components/OrdersTab';
-import ColourWiseTab from './components/ColourWiseTab';
-import InvoiceTab from './components/InvoiceTab';
-import PlanDailyTab from './components/PlanDailyTab';
-import HolidaysTab from './components/HolidaysTab';
+import AlertsTab from './components/AlertsTab';
+import ReportsTab from './components/ReportsTab';
+import MasterSettingsTab from './components/MasterSettingsTab';
 import {
   DelayAlertOverlay,
-  AIOptimizerModal,
   EditScheduledModal,
   QuickStyleModal,
   UploadModal,
@@ -27,16 +30,23 @@ import {
 } from './components/Modals';
 
 export default function App() {
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('ctc_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const [activeTab, setActiveTab] = useState('planning');
-  const [activeProcess, setActiveProcess] = useState('Sewing');
+  const [activeTab, setActiveTab] = useState('dashboard');
   const [dockSearch, setDockSearch] = useState('');
 
   const [delayAlert, setDelayAlert] = useState(null);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [editScheduled, setEditScheduled] = useState(null);
   const [quickStyleOpen, setQuickStyleOpen] = useState(false);
   const [uploadTarget, setUploadTarget] = useState(null);
@@ -64,24 +74,59 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshState();
-  }, [refreshState]);
+    if (user) refreshState();
+  }, [user, refreshState]);
 
-  const handleReset = async () => {
-    const data = await api.resetDemo();
-    setState(data);
-    showToast('Demo data restored!', 'info');
+  const handleLoginSuccess = (loggedInUser) => {
+    sessionStorage.setItem('ctc_user', JSON.stringify(loggedInUser));
+    setUser(loggedInUser);
   };
 
+  const handleLogout = () => {
+    sessionStorage.removeItem('ctc_user');
+    setUser(null);
+  };
+
+  if (!user) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F6FA] text-slate-600 text-sm font-semibold">
+        Loading Smart Sewing Line Planning System...
+      </div>
+    );
+  }
+
+  if (error || !state) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F6FA] p-4">
+        <div className="bg-white p-6 rounded-2xl border border-red-200 max-w-md text-center space-y-3">
+          <h2 className="text-base font-bold text-red-700">Backend Connection Error</h2>
+          <p className="text-xs text-slate-600">{error || 'Unable to reach Express/MongoDB API at /api/state'}</p>
+          <button onClick={refreshState} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const activeAlertCount = state.lines.reduce((count, line) => {
+    const sched = computeLineSchedule(state, line.id, 'Sewing');
+    return count + sched.items.filter((it) => it.isDelayed || it.bufferDays <= 2).length;
+  }, 0);
+
   const handleDropStyleOnLine = async (lineId, ocNo) => {
-    const sim = simulateDropOnLine(state, lineId, ocNo, activeProcess);
+    const sim = simulateDropOnLine(state, lineId, ocNo, 'Sewing');
     const line = state.lines.find((l) => l.id === lineId);
     if (sim.fits) {
-      await api.assignSchedule({ process: activeProcess, lineId, ocNo });
+      await api.assignSchedule({ process: 'Sewing', lineId, ocNo });
       await refreshState();
-      showToast(`✅ Scheduled ${sim.droppedItem.style} on ${line.name} (+${sim.droppedItem.bufferDays}d buffer)`, 'success');
+      showToast(`Scheduled ${sim.droppedItem.style} on ${line.name} (+${sim.droppedItem.bufferDays}d buffer)`, 'success');
     } else {
-      const bestAlt = findBestAlternativeLine(state, ocNo, activeProcess, lineId);
+      const bestAlt = findBestAlternativeLine(state, ocNo, 'Sewing', lineId);
       setDelayAlert({
         subtitle: `LINE REJECTED — ${line.name.toUpperCase()} MISSES DELIVERY DATE`,
         item: sim.droppedItem,
@@ -97,14 +142,14 @@ export default function App() {
   const handleAutoPlaceSuggested = async () => {
     if (!delayAlert?.bestAlt) return;
     await api.assignSchedule({
-      process: activeProcess,
+      process: 'Sewing',
       lineId: delayAlert.bestAlt.lineId,
       ocNo: delayAlert.ocNo
     });
     const bestLineId = delayAlert.bestAlt.lineId;
     setDelayAlert(null);
     await refreshState();
-    showToast(`✨ Auto-placed on Line ${bestLineId} — 100% On-Time!`, 'success');
+    showToast(`Auto-placed on Line ${bestLineId} — 100% On-Time!`, 'success');
   };
 
   const handleUpdateLineCap = async (lineId, process, newVal) => {
@@ -148,7 +193,7 @@ export default function App() {
             ...entry,
             dailyCapOverride: Math.max(50, Number(dailyCap) || 500),
             startOverride: startDate || null,
-            mpOverride: process === 'Sewing' ? Math.max(1, Number(mpDay) || 30) : entry.mpOverride
+            mpOverride: Math.max(1, Number(mpDay) || 30)
           }
         : entry
     );
@@ -170,7 +215,7 @@ export default function App() {
       await api.updateSchedule(process, lineId, index, {
         dailyCapOverride: Math.max(50, Number(dailyCap) || 500),
         startOverride: startDate || null,
-        mpOverride: process === 'Sewing' ? Math.max(1, Number(mpDay) || 30) : null
+        mpOverride: Math.max(1, Number(mpDay) || 30)
       });
       await refreshState();
       showToast('Schedule updated — 100% On-Time!', 'success');
@@ -185,22 +230,11 @@ export default function App() {
     showToast('Style returned to Unplanned Dock.', 'info');
   };
 
-  const aiData = state && aiModalOpen ? computeAIRecommendations(state, activeProcess) : null;
-
-  const handleApplyAIPlan = async () => {
-    if (!aiData) return;
-    const assignments = aiData.recommendations.filter((r) => r.lineId).map((r) => ({ ocNo: r.ocNo, lineId: r.lineId }));
-    await api.applyAIPlan(activeProcess, assignments);
-    setAiModalOpen(false);
-    await refreshState();
-    showToast(`🚀 AI Plan applied! ${assignments.length} styles scheduled on-time.`, 'success');
-  };
-
   const handleQuickStyleSubmit = async ({ ocNo, style, buyer, qty, delDate }) => {
     await api.createOrder({
       buyer,
       dept: 'BOYS',
-      merch: 'PLANNER',
+      merch: user.username,
       type: 'EXPORT ORDER',
       ocNo,
       style,
@@ -227,7 +261,7 @@ export default function App() {
       await api.createOrder({
         buyer: vals.buyer,
         dept: vals.dept,
-        merch: 'USER',
+        merch: user.username,
         type: 'EXPORT ORDER',
         ocNo: vals.ocNo,
         style: vals.style,
@@ -243,44 +277,6 @@ export default function App() {
         shipStatus: 'PENDING',
         status: 'Open'
       });
-    } else if (genericFormType === 'colour') {
-      await api.createColourWise({
-        factory: 'HO',
-        ocNo: vals.ocNo,
-        style: vals.style,
-        process: 'CUTTING',
-        desc: 'GARMENT',
-        mp: 'YES',
-        combo: vals.combo,
-        color: vals.color,
-        sizes: '---',
-        ordQty: Number(vals.ordQty),
-        prodQty: Number(vals.prodQty),
-        rate: ''
-      });
-    } else if (genericFormType === 'invoice') {
-      const inr = Number(vals.netInr) || 0;
-      const pcs = Number(vals.qtyPcs) || 0;
-      await api.createInvoice({
-        invNo: vals.invNo,
-        invDate: vals.invDate,
-        buyer: 'MB',
-        gst: '33ANSPR3067K1ZE',
-        consignee: vals.consignee,
-        ocNo: vals.ocNo,
-        uom: 'PCS',
-        ordQty: pcs,
-        qtyPcs: pcs,
-        currency: 'USD',
-        rateFc: 2.5,
-        exRate: 85,
-        amount: Math.round(inr / 85),
-        cgst: 0,
-        sgst: 0,
-        igst: 0,
-        netAmt: Math.round(inr / 85),
-        netInr: inr
-      });
     }
     setGenericFormType(null);
     await refreshState();
@@ -292,7 +288,7 @@ export default function App() {
     const rows = [];
     lines.forEach((line, idx) => {
       const cols = line.includes('\t') ? line.split('\t') : line.split(',');
-      if (idx === 0 && /buyer|oc no|invno|factory/i.test(cols[0] + cols[1])) return;
+      if (idx === 0 && /buyer|oc no/i.test(cols[0] + cols[1])) return;
       if (uploadTarget === 'orders' && cols.length >= 6) {
         const qty = Number(String(cols[9] || cols[5] || '1000').replace(/,/g, '')) || 1000;
         rows.push({
@@ -314,97 +310,97 @@ export default function App() {
           shipStatus: 'PENDING',
           status: 'Open'
         });
-      } else if (uploadTarget === 'colour' && cols.length >= 4) {
-        rows.push({
-          factory: cols[0] || 'HO',
-          ocNo: cols[1] || '---',
-          style: cols[2] || '---',
-          process: cols[3] || 'CUTTING',
-          desc: cols[4] || 'GARMENT',
-          mp: cols[5] || 'YES',
-          combo: cols[6] || '---',
-          color: cols[7] || '---',
-          sizes: cols[8] || '---',
-          ordQty: Number(String(cols[9] || '0').replace(/,/g, '')) || 0,
-          prodQty: Number(String(cols[10] || '0').replace(/,/g, '')) || 0,
-          rate: cols[11] || ''
-        });
-      } else if (uploadTarget === 'invoice' && cols.length >= 5) {
-        rows.push({
-          invNo: cols[0] || 'INV',
-          invDate: ddmmyyyyToISO(cols[1]),
-          buyer: cols[2] || 'MB',
-          gst: cols[3] || '---',
-          consignee: cols[4] || 'CONSIGNEE',
-          ocNo: cols[5] || '---',
-          uom: cols[6] || 'PCS',
-          ordQty: Number(cols[7]) || 0,
-          qtyPcs: Number(cols[8]) || 0,
-          currency: cols[9] || 'USD',
-          rateFc: Number(cols[10]) || 0,
-          exRate: Number(cols[11]) || 85,
-          amount: Number(cols[12]) || 0,
-          cgst: Number(cols[13]) || 0,
-          sgst: Number(cols[14]) || 0,
-          igst: Number(cols[15]) || 0,
-          netAmt: Number(cols[16]) || 0,
-          netInr: Number(String(cols[17] || '0').replace(/,/g, '')) || 0
-        });
       }
     });
-
     if (rows.length > 0) {
-      if (uploadTarget === 'orders') await api.bulkOrders(rows);
-      if (uploadTarget === 'colour') await api.bulkColourWise(rows);
-      if (uploadTarget === 'invoice') await api.bulkInvoices(rows);
+      await api.bulkOrders(rows);
       await refreshState();
-      showToast(`Imported ${rows.length} rows into ${uploadTarget}!`, 'success');
+      showToast(`Imported ${rows.length} rows into Orders In Hand!`, 'success');
     }
     setUploadTarget(null);
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F4F6FA] text-slate-600 text-sm font-semibold">
-        Loading CTC Planning Tool...
-      </div>
-    );
-  }
-
-  if (error || !state) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F4F6FA] p-4">
-        <div className="bg-white p-6 rounded-2xl border border-red-200 max-w-md text-center space-y-3">
-          <h2 className="text-base font-bold text-red-700">Backend Connection Error</h2>
-          <p className="text-xs text-slate-600">{error || 'Unable to reach Express/MongoDB API at /api/state'}</p>
-          <button onClick={refreshState} className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
       <Header
         activeTab={activeTab}
         onSwitchTab={setActiveTab}
-        onNewOrder={() => setGenericFormType('orders')}
-        onOpenAI={() => setAiModalOpen(true)}
-        onReset={handleReset}
+        user={user}
+        alertCount={activeAlertCount}
+        onLogout={handleLogout}
       />
 
-      <main className="flex-1 w-full max-w-[1920px] mx-auto px-4 lg:px-6 py-5 space-y-5">
+      <main className="flex-1 w-full max-w-[1920px] mx-auto px-4 lg:px-6 py-4 space-y-4">
+        {activeTab === 'dashboard' && (
+          <DashboardTab state={state} onNavigate={setActiveTab} />
+        )}
+
+        {activeTab === 'excel' && (
+          <ExcelImportTab
+            importsHistory={state.planningImports || []}
+            onConfirmImport={async (payload) => {
+              const res = await api.importExcel({ ...payload, importedBy: user.username });
+              await refreshState();
+              showToast(`Imported ${res.insertedCount} orders from ${payload.fileName}`, 'success');
+            }}
+          />
+        )}
+
         {activeTab === 'planning' && (
-          <LinePlanner
+          <LinePlanningTab state={state} />
+        )}
+
+        {activeTab === 'monitoring' && (
+          <ProductionMonitoringTab
             state={state}
-            dockSearch={dockSearch}
-            onDockSearchChange={setDockSearch}
-            onOpenQuickStyle={() => setQuickStyleOpen(true)}
-            onDropStyleOnLine={handleDropStyleOnLine}
-            onUpdateLineCap={handleUpdateLineCap}
-            onEditScheduledBar={handleOpenEditScheduled}
+            onSyncIoT={async () => {
+              const res = await api.syncIoT();
+              await refreshState();
+              showToast(res.message || `IoT Sync: ${res.status}`, res.ok ? 'success' : 'info');
+            }}
+            onRecordManualProduction={async (payload) => {
+              await api.recordDailyProduction({ ...payload, changedBy: user.username });
+              await refreshState();
+              showToast('Actual production recorded & schedule recalculated!', 'success');
+            }}
+          />
+        )}
+
+        {activeTab === 'studio' && (
+          <div className="space-y-6">
+            <LinePlanner
+              state={state}
+              dockSearch={dockSearch}
+              onDockSearchChange={setDockSearch}
+              onOpenQuickStyle={() => setQuickStyleOpen(true)}
+              onDropStyleOnLine={handleDropStyleOnLine}
+              onUpdateLineCap={handleUpdateLineCap}
+              onEditScheduledBar={handleOpenEditScheduled}
+            />
+            <PlanDailyTab
+              state={state}
+              onUpdateDailyQty={async (lockKey, qty) => {
+                await api.upsertLockedDaily(lockKey, qty, true);
+                await refreshState();
+                showToast('Planned Qty updated & carried forward!', 'info');
+              }}
+              onToggleDailyLock={async (lockKey, currentQty) => {
+                if (state.lockedDaily?.[lockKey]) await api.deleteLockedDaily(lockKey);
+                else await api.upsertLockedDaily(lockKey, currentQty, true);
+                await refreshState();
+              }}
+            />
+          </div>
+        )}
+
+        {activeTab === 'ai' && (
+          <AIAssistantTab
+            state={state}
+            onAssignToLine={async (lineId, ocNo) => {
+              await api.assignSchedule({ process: 'Sewing', lineId, ocNo });
+              await refreshState();
+              showToast(`Assigned ${ocNo} to Line ${lineId}`, 'success');
+            }}
           />
         )}
 
@@ -412,59 +408,53 @@ export default function App() {
           <OrdersTab
             orders={state.orders}
             onSendToPlanner={(ocNo) => {
-              setActiveTab('planning');
+              setActiveTab('studio');
               setDockSearch(ocNo);
-              showToast(`Showing ${ocNo} in Planner!`, 'info');
+              showToast(`Showing ${ocNo} in Visual Planning Studio!`, 'info');
             }}
             onOpenUpload={() => setUploadTarget('orders')}
             onOpenManual={() => setGenericFormType('orders')}
           />
         )}
 
-        {activeTab === 'colour' && (
-          <ColourWiseTab
-            colourWise={state.colourWise}
-            onOpenUpload={() => setUploadTarget('colour')}
-            onOpenManual={() => setGenericFormType('colour')}
-          />
-        )}
-
-        {activeTab === 'invoice' && (
-          <InvoiceTab
-            invoices={state.invoices}
-            onOpenUpload={() => setUploadTarget('invoice')}
-            onOpenManual={() => setGenericFormType('invoice')}
-          />
-        )}
-
-        {activeTab === 'daily' && (
-          <PlanDailyTab
+        {activeTab === 'alerts' && (
+          <AlertsTab
             state={state}
-            onUpdateDailyQty={async (lockKey, qty) => {
-              await api.upsertLockedDaily(lockKey, qty, true);
+            onOpenLinePlanner={() => setActiveTab('studio')}
+            onResolveAlert={async (id) => {
+              await api.resolveAlert(id, user.username);
               await refreshState();
-              showToast('Planned Qty updated & row locked!', 'info');
-            }}
-            onToggleDailyLock={async (lockKey, currentQty) => {
-              if (state.lockedDaily?.[lockKey]) await api.deleteLockedDaily(lockKey);
-              else await api.upsertLockedDaily(lockKey, currentQty, true);
-              await refreshState();
+              showToast('Alert resolved.', 'success');
             }}
           />
         )}
 
-        {activeTab === 'holidays' && (
-          <HolidaysTab
-            holidays={state.holidays}
+        {activeTab === 'reports' && (
+          <ReportsTab state={state} />
+        )}
+
+        {activeTab === 'settings' && (
+          <MasterSettingsTab
+            state={state}
+            onSaveSettings={async (payload) => {
+              await api.updateSettings(payload);
+              await refreshState();
+              showToast('Master settings saved!', 'success');
+            }}
             onAddHoliday={async (date, name) => {
               await api.addHoliday(date, name);
               await refreshState();
-              showToast(`Holiday ${isoToDDMMYYYY(date)} added — all 10 lines recalculated!`, 'success');
+              showToast('Holiday added!', 'success');
             }}
             onDeleteHoliday={async (date) => {
               await api.deleteHoliday(date);
               await refreshState();
-              showToast('Holiday removed — schedules recalculated.', 'info');
+              showToast('Holiday removed.', 'info');
+            }}
+            onCreateUser={async (payload) => {
+              await api.createUser(payload);
+              await refreshState();
+              showToast(`User ${payload.username} created!`, 'success');
             }}
           />
         )}
@@ -474,15 +464,6 @@ export default function App() {
         alertData={delayAlert}
         onDismiss={() => setDelayAlert(null)}
         onAutoPlace={handleAutoPlaceSuggested}
-      />
-
-      <AIOptimizerModal
-        open={aiModalOpen}
-        process={activeProcess}
-        holidayCount={state.holidays.length}
-        data={aiData}
-        onClose={() => setAiModalOpen(false)}
-        onApply={handleApplyAIPlan}
       />
 
       <EditScheduledModal

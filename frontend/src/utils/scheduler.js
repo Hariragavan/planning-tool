@@ -1,4 +1,4 @@
-export const PLAN_START_ISO = '2026-12-12';
+export const PLAN_START_ISO = '2026-12-15';
 export const GANTT_DAYS = 28;
 
 export function isoToDate(iso) {
@@ -81,7 +81,8 @@ export function computeLineSchedule(state, lineId, process, customQueue = null) 
   if (!line) return { line: null, items: [], allOnTime: true, nextFreeDate: PLAN_START_ISO };
 
   const queue = customQueue !== null ? customQueue : (state.schedules[process]?.[lineId] || []);
-  let cursorDate = nextWorkingDay(PLAN_START_ISO, state.holidays);
+  const firstStart = queue[0]?.startOverride;
+  let cursorDate = nextWorkingDay(firstStart || PLAN_START_ISO, state.holidays);
   const items = [];
   let allOnTime = true;
 
@@ -107,8 +108,15 @@ export function computeLineSchedule(state, lineId, process, customQueue = null) 
       if (isWorkingDay(cur, state.holidays)) {
         const lockKey = `${process}|${lineId}|${order.ocNo}|${cur}`;
         const locked = state.lockedDaily?.[lockKey];
+        const iotRec = (state.dailyProduction || []).find(
+          (d) => Number(d.lineId) === Number(lineId) && d.date === cur && (d.ocNo === order.ocNo || d.style === order.style)
+        );
         const dayTarget = Math.min(remaining, dailyCap + carryOverShortage);
-        const actualDayQty = locked ? Math.max(0, Number(locked.qty)) : dayTarget;
+        const actualDayQty = locked
+          ? Math.max(0, Number(locked.qty))
+          : iotRec
+          ? Math.max(0, Number(iotRec.actualQty))
+          : dayTarget;
         const shortage = Math.max(0, dayTarget - actualDayQty);
         dailyBreakdown.push({
           date: cur,
@@ -117,6 +125,7 @@ export function computeLineSchedule(state, lineId, process, customQueue = null) 
           shortage,
           carryOverApplied: carryOverShortage,
           locked: !!locked,
+          fromIoT: !locked && !!iotRec,
           lockKey
         });
         carryOverShortage = shortage;
