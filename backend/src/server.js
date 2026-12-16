@@ -19,10 +19,10 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: err.message || 'Internal Server Error' });
 });
 
-async function start() {
-  await connectDB();
-  await ensureSeeded();
-  if (!process.env.VERCEL) {
+if (!process.env.VERCEL) {
+  async function start() {
+    await connectDB();
+    await ensureSeeded();
     app.listen(PORT, () => {
       console.log(`CTC Planning Backend running on http://localhost:${PORT}`);
       syncFromIoT().catch((e) => console.error('Initial IoT sync:', e.message));
@@ -31,8 +31,11 @@ async function start() {
       }, 5 * 60 * 1000);
     });
   }
-}
 
-start();
+  start().catch((err) => {
+    console.error('Backend startup failed:', err);
+    process.exitCode = 1;
+  });
+}
 
 export default app;
