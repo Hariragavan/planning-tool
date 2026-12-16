@@ -16,6 +16,8 @@ import IntegrationSyncLog from '../models/IntegrationSyncLog.js';
 import { syncFromIoT } from '../services/iotService.js';
 import { getTnaReadinessStatus } from '../services/tnaService.js';
 import { resetDatabase } from '../utils/seedData.js';
+import { getQualityData } from '../services/qualityService.js';
+import { getLiveProduction } from '../services/iotService.js';
 
 const router = express.Router();
 
@@ -91,6 +93,28 @@ async function getHydratedState() {
 
 router.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'ctc-planning-backend' });
+});
+
+router.get('/quality/data', async (req, res, next) => {
+  try {
+    const date = req.query.date ? String(req.query.date) : undefined;
+    const data = await getQualityData(date);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/production/live', async (req, res, next) => {
+  try {
+    const date = req.query.date ? String(req.query.date) : undefined;
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({ error: 'date must use YYYY-MM-DD format' });
+    }
+    res.json(await getLiveProduction(date));
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.get('/state', async (req, res, next) => {

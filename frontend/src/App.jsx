@@ -351,19 +351,7 @@ export default function App() {
         )}
 
         {activeTab === 'monitoring' && (
-          <ProductionMonitoringTab
-            state={state}
-            onSyncIoT={async () => {
-              const res = await api.syncIoT();
-              await refreshState();
-              showToast(res.message || `IoT Sync: ${res.status}`, res.ok ? 'success' : 'info');
-            }}
-            onRecordManualProduction={async (payload) => {
-              await api.recordDailyProduction({ ...payload, changedBy: user.username });
-              await refreshState();
-              showToast('Actual production recorded & schedule recalculated!', 'success');
-            }}
-          />
+          <ProductionMonitoringTab />
         )}
 
         {activeTab === 'studio' && (

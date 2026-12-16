@@ -51,6 +51,8 @@ export const api = {
     request('/imports/excel', { method: 'POST', body: JSON.stringify(payload) }),
   syncIoT: () =>
     request('/iot/sync', { method: 'POST' }),
+  getLiveProduction: (date) =>
+    request(`/production/live${date ? `?date=${encodeURIComponent(date)}` : ''}`),
   recordDailyProduction: (payload) =>
     request('/production/daily', { method: 'POST', body: JSON.stringify(payload) }),
   syncAlerts: (alerts) =>

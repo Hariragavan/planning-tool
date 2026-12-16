@@ -1,122 +1,125 @@
-import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Activity, AlertCircle, Clock3, RefreshCw } from 'lucide-react';
+import { api } from '../api/client';
 import { formatNum, isoToDDMMYYYY } from '../utils/scheduler';
 
-export default function ProductionMonitoringTab({ state, onSyncIoT, onRecordManualProduction }) {
-  const [syncing, setSyncing] = useState(false);
-  const [lineId, setLineId] = useState(1);
-  const [ocNo, setOcNo] = useState(state.orders[0]?.ocNo || '');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [actualQty, setActualQty] = useState(850);
+const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
-  const handleSync = async () => {
-    setSyncing(true);
+export default function ProductionMonitoringTab() {
+  const [production, setProduction] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const refreshProduction = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
     try {
-      await onSyncIoT();
+      const snapshot = await api.getLiveProduction(new Date().toISOString().slice(0, 10));
+      setProduction(snapshot);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Unable to load live production data');
     } finally {
-      setSyncing(false);
+      setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
 
-  const handleManualSubmit = async (e) => {
-    e.preventDefault();
-    const order = state.orders.find((o) => o.ocNo === ocNo);
-    await onRecordManualProduction({
-      lineId: Number(lineId),
-      ocNo,
-      style: order?.style || '',
-      date,
-      actualQty: Number(actualQty) || 0
-    });
-  };
+  useEffect(() => {
+    refreshProduction();
+    const timer = window.setInterval(() => refreshProduction(), REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [refreshProduction]);
 
-  const lastLog = state.syncLogs?.[0];
+  const hours = production?.hours || [];
+  const rows = production?.rows || [];
 
   return (
     <section className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900">IoT Production Monitoring</h2>
-          <p className="text-xs text-slate-500">
-            Last Sync: {lastLog ? `${lastLog.status} (${new Date(lastLog.createdAt).toLocaleString()}) — ${lastLog.message}` : 'Never synced'}
-          </p>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                <Activity className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Live Production by Hour</h2>
+                <p className="text-xs text-slate-500">Floor output from the live production API</p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+              <span>Production date: <strong className="text-slate-700">{production?.date ? isoToDDMMYYYY(production.date) : isoToDDMMYYYY(new Date().toISOString().slice(0, 10))}</strong></span>
+              <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" />Auto refresh every 5 minutes</span>
+              {production?.fetchedAt && <span>Updated {new Date(production.fetchedAt).toLocaleTimeString()}</span>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => refreshProduction(true)}
+            disabled={refreshing || loading}
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-wait disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Refreshing…' : 'Refresh now'}
+          </button>
         </div>
-        <button
-          onClick={handleSync}
-          disabled={syncing}
-          className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-          <span>{syncing ? 'Syncing IoT...' : 'Sync IoT Now'}</span>
-        </button>
       </div>
 
-      {/* Manual Actual Production Entry (when IoT is offline) */}
-      <form onSubmit={handleManualSubmit} className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-xs">
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Line</label>
-          <select value={lineId} onChange={(e) => setLineId(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white">
-            {state.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div><strong>Live data refresh failed.</strong> {error}{production && <span className="block pt-1 text-red-600">Showing the last successful snapshot.</span>}</div>
         </div>
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Order (OC NO)</label>
-          <select value={ocNo} onChange={(e) => setOcNo(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white">
-            {state.orders.map((o) => <option key={o.ocNo} value={o.ocNo}>{o.ocNo} ({o.style})</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Date</label>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300" />
-        </div>
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Actual Output (Pcs)</label>
-          <input type="number" min="0" value={actualQty} onChange={(e) => setActualQty(e.target.value)} className="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-bold" />
-        </div>
-        <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
-          Record Actual
-        </button>
-      </form>
+      )}
 
-      {/* Daily Production Records */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200">
-          <h3 className="text-xs font-bold text-slate-900">Synchronized &amp; Recorded Daily Production ({state.dailyProduction?.length || 0})</h3>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+          <div>
+            <h3 className="text-xs font-bold text-slate-900">Line and style output</h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">Hourly cells show pieces reported for each line and style.</p>
+          </div>
+          {production && <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-blue-700">{rows.length} styles · {formatNum(production.totalPcs)} pcs</span>}
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+        <div className="max-h-[calc(100vh-310px)] overflow-auto">
+          <table className="w-full min-w-max border-collapse text-left text-xs">
+            <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Line</th>
-                <th className="px-3 py-2">OC NO</th>
-                <th className="px-3 py-2">Style</th>
-                <th className="px-3 py-2 text-right">Total Output (Pcs)</th>
-                <th className="px-3 py-2">Hourly Output (H1–H10)</th>
-                <th className="px-3 py-2">Source</th>
+                <th className="sticky left-0 z-20 min-w-24 border-r border-slate-200 bg-slate-50 px-4 py-3">Line</th>
+                <th className="min-w-40 px-4 py-3">Style name / code</th>
+                {hours.map((hour) => <th key={hour} className="min-w-24 px-4 py-3 text-right">{hour.toUpperCase()}</th>)}
+                <th className="min-w-28 border-l border-slate-200 px-4 py-3 text-right">Total pieces</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {(state.dailyProduction || []).length === 0 ? (
-                <tr><td colSpan="7" className="px-4 py-6 text-center text-slate-400">No IoT or manual production records yet. Click Sync IoT Now or record actuals above.</td></tr>
-              ) : (
-                state.dailyProduction.map((d) => (
-                  <tr key={d._id || `${d.lineId}-${d.ocNo}-${d.date}`}>
-                    <td className="px-3 py-2 font-semibold">{isoToDDMMYYYY(d.date)}</td>
-                    <td className="px-3 py-2 font-bold">Line {d.lineId}</td>
-                    <td className="px-3 py-2 text-blue-700 font-medium">{d.ocNo}</td>
-                    <td className="px-3 py-2 font-semibold">{d.style}</td>
-                    <td className="px-3 py-2 text-right font-black text-slate-900">{formatNum(d.actualQty)}</td>
-                    <td className="px-3 py-2 text-[11px] text-slate-600">
-                      {Array.isArray(d.hourlyOutput) && d.hourlyOutput.length > 0
-                        ? d.hourlyOutput.map((v, idx) => `H${idx + 1}:${v}`).join(' · ')
-                        : '-'}
-                    </td>
-                    <td className="px-3 py-2 uppercase text-[10px] font-bold text-slate-500">{d.source}</td>
-                  </tr>
-                ))
-              )}
+              {loading ? (
+                <tr><td colSpan={3 + hours.length} className="px-4 py-12 text-center text-slate-500">Loading live production data…</td></tr>
+              ) : rows.length === 0 ? (
+                <tr><td colSpan={3 + hours.length} className="px-4 py-12 text-center text-slate-500">{error ? 'Production data is unavailable.' : 'No line output was reported for this date.'}</td></tr>
+              ) : rows.map((row) => (
+                <tr key={`${row.lineId}-${row.style}`} className="hover:bg-blue-50/40">
+                  <td className="sticky left-0 border-r border-slate-100 bg-white px-4 py-3 font-bold text-slate-800">Line {row.lineId}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-700">{row.style}</td>
+                  {hours.map((hour) => {
+                    const output = Number(row.hourly?.[hour]) || 0;
+                    return <td key={hour} className={`px-4 py-3 text-right font-semibold tabular-nums ${output ? 'text-blue-700' : 'text-slate-300'}`}>{formatNum(output)}</td>;
+                  })}
+                  <td className="border-l border-slate-100 px-4 py-3 text-right font-black tabular-nums text-slate-900">{formatNum(row.totalPcs)}</td>
+                </tr>
+              ))}
             </tbody>
+            {rows.length > 0 && (
+              <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-800">
+                <tr>
+                  <td colSpan={2} className="sticky left-0 bg-slate-50 px-4 py-3">Total output</td>
+                  {hours.map((hour) => {
+                    const total = rows.reduce((sum, row) => sum + (Number(row.hourly?.[hour]) || 0), 0);
+                    return <td key={hour} className="px-4 py-3 text-right tabular-nums">{formatNum(total)}</td>;
+                  })}
+                  <td className="border-l border-slate-200 px-4 py-3 text-right tabular-nums">{formatNum(production.totalPcs)}</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

@@ -3,103 +3,69 @@ import DailyProduction from '../models/DailyProduction.js';
 import Order from '../models/Order.js';
 import Schedule from '../models/Schedule.js';
 import IntegrationSyncLog from '../models/IntegrationSyncLog.js';
+import { fetchAuthenticatedMesJson } from './mesClient.js';
+import { buildProductionSnapshot } from './productionSnapshot.js';
 
-const DEFAULT_IOT_BASE = 'http://182.71.80.9:5000/garments_settings/get_floor_wise_details';
+const DEFAULT_IOT_URL = 'http://182.71.80.9:5000/garments_settings/get_floor_wise_details';
+
+async function fetchFloorProductionPayload(targetDate, configuredBaseUrl = '') {
+  const date = targetDate || new Date().toISOString().slice(0, 10);
+  const baseUrl = process.env.IOT_API_URL || configuredBaseUrl || DEFAULT_IOT_URL;
+  const url = new URL(baseUrl);
+  url.searchParams.set('date', date);
+  url.searchParams.set('date2', date);
+  url.searchParams.set('unit_name', process.env.IOT_API_UNIT_NAME || 'Esstee Unit-1');
+  url.searchParams.set('floor_no', process.env.IOT_API_FLOOR_NO || 'floor1');
+
+  const payload = await fetchAuthenticatedMesJson(url);
+  if (payload['bw-api-status'] !== 'Success' || !payload.data_total) {
+    throw new Error('Unexpected IoT API response (missing successful data_total)');
+  }
+  return { payload, date };
+}
+
+export async function getLiveProduction(targetDate) {
+  const { payload } = await fetchFloorProductionPayload(targetDate);
+  return buildProductionSnapshot(payload);
+}
 
 export async function syncFromIoT(targetDate) {
-  const settings = await MasterSettings.findOne({ key: 'default' }).lean();
-  const iot = settings?.iotConfig;
-  const dateStr = targetDate || new Date().toISOString().slice(0, 10);
-
-  const baseUrl = (iot?.baseUrl && iot.baseUrl.trim()) ? iot.baseUrl.trim() : DEFAULT_IOT_BASE;
-  const url = baseUrl.includes('?')
-    ? baseUrl
-    : `${baseUrl}?date=${dateStr}&unit_name=Esstee&floor_no=Unit-1%20Prepration&date2=${dateStr}`;
-
   try {
-    const headers = { 'Content-Type': 'application/json' };
-    if (iot?.apiKey) headers['Authorization'] = `Bearer ${iot.apiKey}`;
-
-    const res = await fetch(url, { headers });
-    if (!res.ok) {
-      throw new Error(`IoT API responded with HTTP ${res.status}`);
-    }
-    const payload = await res.json();
-
-    if (payload['bw-api-status'] !== 'Success' || !payload.data_total) {
-      throw new Error('Unexpected IoT API response format (missing data_total)');
-    }
-
-    const syncDate = (Array.isArray(payload.date_list) && payload.date_list[0]) || dateStr;
+    const settings = await MasterSettings.findOne({ key: 'default' }).lean();
+    const { payload, date } = await fetchFloorProductionPayload(targetDate, settings?.iotConfig?.baseUrl);
+    const snapshot = buildProductionSnapshot(payload);
     const allOrders = await Order.find({}).lean();
-    const norm = (s) => String(s || '').trim().replace(/\s+/g, '').toLowerCase();
+    const normalize = (value) => String(value || '').trim().replace(/\s+/g, '').toLowerCase();
 
-    let synced = 0;
-    for (const [lineKey, stylesObj] of Object.entries(payload.data_total)) {
-      const lineId = Number(lineKey);
-      if (!lineId || !stylesObj || typeof stylesObj !== 'object') continue;
+    for (const row of snapshot.rows) {
+      const lineId = Number(row.lineId);
+      const style = row.style;
+      const order = allOrders.find((candidate) => normalize(candidate.style) === normalize(style));
+      const ocNo = order ? order.ocNo : style;
+      const hourlyOutput = snapshot.hours.map((hour) => row.hourly[hour] || 0);
 
-      for (const [rawStyle, arr] of Object.entries(stylesObj)) {
-        const style = String(rawStyle).trim();
-        const entry = Array.isArray(arr) ? arr[0] : arr;
-        const pcsCount = Number(entry?.pcs_count ?? entry?.pcs ?? 0);
-        if (!style) continue;
+      await DailyProduction.findOneAndUpdate(
+        { lineId, ocNo, date },
+        { lineId, ocNo, style, date, actualQty: row.totalPcs, hourlyOutput, source: 'iot' },
+        { upsert: true, new: true }
+      );
 
-        const matchedOrder = allOrders.find((o) => norm(o.style) === norm(style));
-        const ocNo = matchedOrder ? matchedOrder.ocNo : style;
-
-        // Extract h1..h10 hourly pcs from payload.data[lineKey][rawStyle][0]
-        const hourlyObj = payload.data?.[lineKey]?.[rawStyle]?.[0] || {};
-        const hourlyOutput = [];
-        for (let h = 1; h <= 10; h++) {
-          hourlyOutput.push(Number(hourlyObj[`h${h}`]?.pcs ?? 0));
-        }
-
-        await DailyProduction.findOneAndUpdate(
-          { lineId, ocNo, date: syncDate },
-          {
-            lineId,
-            ocNo,
-            style,
-            date: syncDate,
-            actualQty: pcsCount,
-            hourlyOutput,
-            source: 'iot'
-          },
-          { upsert: true, new: true }
-        );
-
-        // Ensure the currently running IoT style is placed on its line in Visual & Dynamic Planning
-        const alreadyOnLine = await Schedule.findOne({ process: 'Sewing', lineId, ocNo });
-        if (!alreadyOnLine) {
-          const count = await Schedule.countDocuments({ process: 'Sewing', lineId });
-          await Schedule.create({
-            process: 'Sewing',
-            lineId,
-            orderIndex: count,
-            ocNo,
-            startOverride: syncDate
-          });
-        }
-        synced++;
+      const alreadyOnLine = await Schedule.findOne({ process: 'Sewing', lineId, ocNo });
+      if (!alreadyOnLine) {
+        const count = await Schedule.countDocuments({ process: 'Sewing', lineId });
+        await Schedule.create({ process: 'Sewing', lineId, orderIndex: count, ocNo, startOverride: date });
       }
     }
 
     await IntegrationSyncLog.create({
       source: 'iot',
       status: 'SUCCESS',
-      recordsSynced: synced,
-      message: `Synchronized ${synced} style records from IoT (${syncDate}).`
+      recordsSynced: snapshot.rows.length,
+      message: `Synchronized ${snapshot.rows.length} style records from IoT (${date}).`
     });
-
-    return { ok: true, status: 'SUCCESS', recordsSynced: synced, date: syncDate };
+    return { ok: true, status: 'SUCCESS', recordsSynced: snapshot.rows.length, date };
   } catch (err) {
-    await IntegrationSyncLog.create({
-      source: 'iot',
-      status: 'FAILED',
-      recordsSynced: 0,
-      message: `IoT sync failed: ${err.message}`
-    });
+    await IntegrationSyncLog.create({ source: 'iot', status: 'FAILED', recordsSynced: 0, message: `IoT sync failed: ${err.message}` });
     return { ok: false, status: 'FAILED', message: err.message, recordsSynced: 0 };
   }
 }
