@@ -1,4 +1,4 @@
-export const PLAN_START_ISO = '2026-12-15';
+export const PLAN_START_ISO = new Date().toISOString().slice(0, 10);
 export const GANTT_DAYS = 28;
 
 export function isoToDate(iso) {

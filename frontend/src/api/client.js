@@ -47,8 +47,6 @@ export const api = {
     request(`/locked-daily/${encodeURIComponent(lockKey)}`, { method: 'DELETE' }),
   login: (username, password) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
-  importExcel: (payload) =>
-    request('/imports/excel', { method: 'POST', body: JSON.stringify(payload) }),
   syncIoT: () =>
     request('/iot/sync', { method: 'POST' }),
   getLiveProduction: (date) =>
@@ -85,6 +83,10 @@ export const api = {
     request(`/ob-master/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   bulkImportObMaster: (payload) =>
     request('/ob-master/bulk', { method: 'POST', body: JSON.stringify(payload) }),
+  syncLiveRollover: (date) =>
+    request('/production/sync-rollover', { method: 'POST', body: JSON.stringify({ date }) }),
+  autoScheduleStyle: (payload) =>
+    request('/schedules/auto-schedule-style', { method: 'POST', body: JSON.stringify(payload) }),
   getUnits: () => request('/units'),
   createUnit: (payload) => request('/units', { method: 'POST', body: JSON.stringify(payload) }),
   updateUnit: (id, payload) => request(`/units/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
