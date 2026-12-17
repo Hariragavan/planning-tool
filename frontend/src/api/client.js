@@ -64,5 +64,25 @@ export const api = {
   createUser: (payload) =>
     request('/users', { method: 'POST', body: JSON.stringify(payload) }),
   getTnaStatus: (ocNo) =>
-    request(`/tna/${encodeURIComponent(ocNo)}`)
+    request(`/tna/${encodeURIComponent(ocNo)}`),
+  getMachineMatrix: () =>
+    request('/machine-matrix'),
+  createMachineMatrix: (payload) =>
+    request('/machine-matrix', { method: 'POST', body: JSON.stringify(payload) }),
+  updateMachineMatrix: (id, payload) =>
+    request(`/machine-matrix/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteMachineMatrix: (id) =>
+    request(`/machine-matrix/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  bulkImportMachineMatrix: (payload) =>
+    request('/machine-matrix/bulk', { method: 'POST', body: JSON.stringify(payload) }),
+  getObMaster: () =>
+    request('/ob-master'),
+  createObMaster: (payload) =>
+    request('/ob-master', { method: 'POST', body: JSON.stringify(payload) }),
+  updateObMaster: (id, payload) =>
+    request(`/ob-master/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteObMaster: (id) =>
+    request(`/ob-master/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  bulkImportObMaster: (payload) =>
+    request('/ob-master/bulk', { method: 'POST', body: JSON.stringify(payload) })
 };

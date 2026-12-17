@@ -13,6 +13,8 @@ import ScheduleVersion from '../models/ScheduleVersion.js';
 import Alert from '../models/Alert.js';
 import MasterSettings from '../models/MasterSettings.js';
 import IntegrationSyncLog from '../models/IntegrationSyncLog.js';
+import MachineMatrix from '../models/MachineMatrix.js';
+import ObMaster from '../models/ObMaster.js';
 import { syncFromIoT } from '../services/iotService.js';
 import { getTnaReadinessStatus } from '../services/tnaService.js';
 import { resetDatabase } from '../utils/seedData.js';
@@ -509,6 +511,177 @@ router.get('/tna/:ocNo', async (req, res, next) => {
   try {
     const status = await getTnaReadinessStatus(req.params.ocNo);
     res.json(status);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Machine Matrix (Masters)
+router.get('/machine-matrix', async (req, res, next) => {
+  try {
+    const items = await MachineMatrix.find({}).sort({ line: 1, machineName: 1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/machine-matrix', async (req, res, next) => {
+  try {
+    const line = String(req.body?.line || '').trim();
+    const machineName = String(req.body?.machineName || '').trim();
+    if (!line || !machineName) {
+      return res.status(400).json({ error: 'Line and Machine Name are required' });
+    }
+    const created = await MachineMatrix.create({ line, machineName });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/machine-matrix/:id', async (req, res, next) => {
+  try {
+    const line = String(req.body?.line || '').trim();
+    const machineName = String(req.body?.machineName || '').trim();
+    if (!line || !machineName) {
+      return res.status(400).json({ error: 'Line and Machine Name are required' });
+    }
+    const updated = await MachineMatrix.findByIdAndUpdate(
+      req.params.id,
+      { line, machineName },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Machine matrix entry not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/machine-matrix/:id', async (req, res, next) => {
+  try {
+    const deleted = await MachineMatrix.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Machine matrix entry not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/machine-matrix/bulk', async (req, res, next) => {
+  try {
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    const items = rawItems
+      .map((item) => ({
+        line: String(item?.line || '').trim(),
+        machineName: String(item?.machineName || '').trim()
+      }))
+      .filter((item) => item.line && item.machineName);
+
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'No valid rows with Line and Machine Name found' });
+    }
+
+    if (req.body?.replaceAll) {
+      await MachineMatrix.deleteMany({});
+    }
+
+    const inserted = await MachineMatrix.insertMany(items);
+    const allItems = await MachineMatrix.find({}).sort({ line: 1, machineName: 1 }).lean();
+    res.status(201).json({ insertedCount: inserted.length, items: allItems });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function normalizeObType(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'medium') return 'Medium';
+  if (s === 'hard') return 'Hard';
+  return 'Normal';
+}
+
+// OB Master (Masters)
+router.get('/ob-master', async (req, res, next) => {
+  try {
+    const items = await ObMaster.find({}).sort({ styleName: 1, operation: 1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/ob-master', async (req, res, next) => {
+  try {
+    const operation = String(req.body?.operation || '').trim();
+    const styleName = String(req.body?.styleName || '').trim();
+    const smv = Number(req.body?.smv);
+    const type = normalizeObType(req.body?.type);
+    if (!operation || !styleName || Number.isNaN(smv) || smv < 0) {
+      return res.status(400).json({ error: 'Operation, Style Name, and valid SMV are required' });
+    }
+    const created = await ObMaster.create({ operation, smv, styleName, type });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/ob-master/:id', async (req, res, next) => {
+  try {
+    const operation = String(req.body?.operation || '').trim();
+    const styleName = String(req.body?.styleName || '').trim();
+    const smv = Number(req.body?.smv);
+    const type = normalizeObType(req.body?.type);
+    if (!operation || !styleName || Number.isNaN(smv) || smv < 0) {
+      return res.status(400).json({ error: 'Operation, Style Name, and valid SMV are required' });
+    }
+    const updated = await ObMaster.findByIdAndUpdate(
+      req.params.id,
+      { operation, smv, styleName, type },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'OB Master entry not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/ob-master/:id', async (req, res, next) => {
+  try {
+    const deleted = await ObMaster.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'OB Master entry not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/ob-master/bulk', async (req, res, next) => {
+  try {
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    const items = rawItems
+      .map((item) => ({
+        operation: String(item?.operation || '').trim(),
+        styleName: String(item?.styleName || '').trim(),
+        smv: Number(item?.smv),
+        type: normalizeObType(item?.type)
+      }))
+      .filter((item) => item.operation && item.styleName && !Number.isNaN(item.smv) && item.smv >= 0);
+
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'No valid rows with Operation, SMV, and Style Name found' });
+    }
+
+    if (req.body?.replaceAll) {
+      await ObMaster.deleteMany({});
+    }
+
+    const inserted = await ObMaster.insertMany(items);
+    const allItems = await ObMaster.find({}).sort({ styleName: 1, operation: 1 }).lean();
+    res.status(201).json({ insertedCount: inserted.length, items: allItems });
   } catch (err) {
     next(err);
   }

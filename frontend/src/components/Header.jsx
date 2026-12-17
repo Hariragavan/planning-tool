@@ -14,6 +14,7 @@ const MORE_TABS = [
   { id: 'orders', label: 'Order Management' },
   { id: 'alerts', label: 'Alerts & Notifications' },
   { id: 'reports', label: 'Reports' },
+  { id: 'masters', label: 'Masters' },
   { id: 'settings', label: 'Master Settings' }
 ];
 
