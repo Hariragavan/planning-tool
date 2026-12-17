@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { Plus, Pencil, Trash2, Upload, Download, Search, Cpu, ClipboardList, Check, X, Factory } from 'lucide-react';
+import { Plus, Pencil, Trash2, Upload, Download, Search, Cpu, ClipboardList, Check, X, Factory, Layers } from 'lucide-react';
 import { api } from '../api/client';
 import UnitsSection from './UnitsSection';
+import ThreadConsumptionSection from './ThreadConsumptionSection';
+import OperationBulletinSection from './OperationBulletinSection';
+import OperationMasterSection from './OperationMasterSection';
+import SamMasterSection from './SamMasterSection';
+import StyleMasterSection from './StyleMasterSection';
 
 function findColVal(entries, candidates) {
   for (const [k, v] of entries) {
@@ -88,6 +93,66 @@ export default function MastersTab({ onToast, currentUser }) {
             <ClipboardList className="w-4 h-4" />
             SMV Master
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('thread')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+              subTab === 'thread'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            Thread Consumption
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('bulletin')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+              subTab === 'bulletin'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4" />
+            OB Master
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('operations')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+              subTab === 'operations'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Cpu className="w-4 h-4" />
+            Operation Master
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('sam')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+              subTab === 'sam'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4" />
+            SAM Master
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('styles')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+              subTab === 'styles'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Factory className="w-4 h-4" />
+            Style Master
+          </button>
         </div>
       </div>
 
@@ -98,6 +163,11 @@ export default function MastersTab({ onToast, currentUser }) {
       ) : (
         <ObMasterSection onToast={onToast} />
       )}
+      {subTab === 'thread' && <ThreadConsumptionSection onToast={onToast} />}
+      {subTab === 'bulletin' && <OperationBulletinSection onToast={onToast} />}
+      {subTab === 'operations' && <OperationMasterSection onToast={onToast} />}
+      {subTab === 'sam' && <SamMasterSection onToast={onToast} />}
+      {subTab === 'styles' && <StyleMasterSection onToast={onToast} />}
     </div>
   );
 }

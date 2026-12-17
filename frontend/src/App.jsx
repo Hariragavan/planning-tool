@@ -21,6 +21,7 @@ import AlertsTab from './components/AlertsTab';
 import ReportsTab from './components/ReportsTab';
 import MasterSettingsTab from './components/MasterSettingsTab';
 import MastersTab from './components/MastersTab';
+import PlanningFormTab from './components/PlanningFormTab';
 import {
   DelayAlertOverlay,
   EditScheduledModal,
@@ -30,14 +31,7 @@ import {
 } from './components/Modals';
 
 export default function App() {
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem('ctc_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState({ username: 'admin', fullName: 'Production Manager', role: 'admin' });
 
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -88,9 +82,7 @@ export default function App() {
     setUser(null);
   };
 
-  if (!user) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
-  }
+  // Login gate bypassed — can be re-enabled later
 
   if (loading) {
     return (
@@ -339,6 +331,10 @@ export default function App() {
       >
         {activeTab === 'dashboard' && (
           <DashboardTab state={state} onNavigate={setActiveTab} />
+        )}
+
+        {activeTab === 'planning-form' && (
+          <PlanningFormTab state={state} onToast={showToast} />
         )}
 
         {activeTab === 'planning' && (
