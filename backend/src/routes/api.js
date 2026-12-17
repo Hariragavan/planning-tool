@@ -14,6 +14,12 @@ import MasterSettings from '../models/MasterSettings.js';
 import IntegrationSyncLog from '../models/IntegrationSyncLog.js';
 import MachineMatrix from '../models/MachineMatrix.js';
 import ObMaster from '../models/ObMaster.js';
+import ThreadStandard from '../models/ThreadStandard.js';
+import StyleThreadConsumption from '../models/StyleThreadConsumption.js';
+import OperationBulletin from '../models/OperationBulletin.js';
+import OperationMaster from '../models/OperationMaster.js';
+import SamMaster from '../models/SamMaster.js';
+import StyleMaster from '../models/StyleMaster.js';
 import Unit from '../models/Unit.js';
 import { syncFromIoT } from '../services/iotService.js';
 import { getTnaReadinessStatus } from '../services/tnaService.js';
@@ -886,6 +892,891 @@ router.post('/schedules/auto-schedule-style', async (req, res, next) => {
     });
 
     res.status(201).json({ schedule: created, lineId: bestLine.id, daily: bestDaily });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Thread Consumption Standard Master
+router.get('/thread-standards', async (req, res, next) => {
+  try {
+    const items = await ThreadStandard.find({}).sort({ stitchType: 1, machineType: 1, spi: 1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/thread-standards', async (req, res, next) => {
+  try {
+    const stitchType = String(req.body?.stitchType || '').trim();
+    const machineType = String(req.body?.machineType || '').trim();
+    const spi = Number(req.body?.spi);
+    const needleRatio = Number(req.body?.needleRatio ?? 0);
+    const bobbinRatio = Number(req.body?.bobbinRatio ?? 0);
+    const looperRatio = Number(req.body?.looperRatio ?? 0);
+    const wastagePct = Number(req.body?.wastagePct ?? 0);
+    const unit = String(req.body?.unit || 'meters').trim();
+
+    if (!stitchType || !machineType || Number.isNaN(spi) || spi < 1) {
+      return res.status(400).json({ error: 'Stitch Type, Machine Type, and valid SPI (>= 1) are required' });
+    }
+    if ([needleRatio, bobbinRatio, looperRatio, wastagePct].some((v) => Number.isNaN(v) || v < 0)) {
+      return res.status(400).json({ error: 'Ratios and wastage percentage cannot be negative' });
+    }
+    const existing = await ThreadStandard.findOne({ stitchType, machineType, spi });
+    if (existing) {
+      return res.status(409).json({ error: 'Duplicate standard record for this Stitch Type, Machine Type, and SPI' });
+    }
+
+    const created = await ThreadStandard.create({
+      stitchType, machineType, spi, needleRatio, bobbinRatio, looperRatio, wastagePct, unit, isActive: true
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/thread-standards/:id', async (req, res, next) => {
+  try {
+    const stitchType = String(req.body?.stitchType || '').trim();
+    const machineType = String(req.body?.machineType || '').trim();
+    const spi = Number(req.body?.spi);
+    const needleRatio = Number(req.body?.needleRatio ?? 0);
+    const bobbinRatio = Number(req.body?.bobbinRatio ?? 0);
+    const looperRatio = Number(req.body?.looperRatio ?? 0);
+    const wastagePct = Number(req.body?.wastagePct ?? 0);
+    const unit = String(req.body?.unit || 'meters').trim();
+
+    if (!stitchType || !machineType || Number.isNaN(spi) || spi < 1) {
+      return res.status(400).json({ error: 'Stitch Type, Machine Type, and valid SPI (>= 1) are required' });
+    }
+    if ([needleRatio, bobbinRatio, looperRatio, wastagePct].some((v) => Number.isNaN(v) || v < 0)) {
+      return res.status(400).json({ error: 'Ratios and wastage percentage cannot be negative' });
+    }
+
+    const updated = await ThreadStandard.findByIdAndUpdate(
+      req.params.id,
+      { stitchType, machineType, spi, needleRatio, bobbinRatio, looperRatio, wastagePct, unit },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Thread standard not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/thread-standards/:id/toggle', async (req, res, next) => {
+  try {
+    const item = await ThreadStandard.findById(req.params.id);
+    if (!item) return res.status(404).json({ error: 'Thread standard not found' });
+    item.isActive = !item.isActive;
+    await item.save();
+    res.json(item);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Style-wise Thread Consumption
+router.get('/style-thread-consumption', async (req, res, next) => {
+  try {
+    const items = await StyleThreadConsumption.find({}).sort({ styleNumber: 1, operationNumber: 1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/style-thread-consumption', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const styleNumber = String(b.styleNumber || '').trim();
+    const operationNumber = String(b.operationNumber || '').trim();
+    const operationName = String(b.operationName || '').trim();
+    const machineType = String(b.machineType || '').trim();
+    const stitchType = String(b.stitchType || '').trim();
+    const seamLengthCm = Number(b.seamLengthCm);
+    const spi = Number(b.spi);
+    const wastagePct = Number(b.wastagePct ?? 0);
+    const calculatedConsumption = Number(b.calculatedConsumption ?? 0);
+    const approvedConsumption = Number(b.approvedConsumption ?? calculatedConsumption);
+
+    if (!styleNumber || !operationNumber || !operationName || !machineType || !stitchType) {
+      return res.status(400).json({ error: 'Style, Operation, Machine Type, and Stitch Type are required' });
+    }
+    if (Number.isNaN(seamLengthCm) || seamLengthCm <= 0 || Number.isNaN(spi) || spi < 1 || wastagePct < 0) {
+      return res.status(400).json({ error: 'Invalid Seam Length, SPI, or Wastage %' });
+    }
+    if (calculatedConsumption < 0 || approvedConsumption < 0) {
+      return res.status(400).json({ error: 'Consumption values cannot be negative' });
+    }
+
+    const created = await StyleThreadConsumption.create({
+      styleNumber,
+      operationNumber,
+      operationName,
+      machineType,
+      stitchType,
+      seamLengthCm,
+      spi,
+      wastagePct,
+      threadType: b.threadType || 'All',
+      needleConsumption: Number(b.needleConsumption ?? 0),
+      bobbinConsumption: Number(b.bobbinConsumption ?? 0),
+      looperConsumption: Number(b.looperConsumption ?? 0),
+      calculatedConsumption,
+      approvedConsumption,
+      unit: b.unit || 'meters'
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/style-thread-consumption/:id', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const approvedConsumption = Number(b.approvedConsumption);
+    if (Number.isNaN(approvedConsumption) || approvedConsumption < 0) {
+      return res.status(400).json({ error: 'Approved consumption must be >= 0' });
+    }
+    const updated = await StyleThreadConsumption.findByIdAndUpdate(
+      req.params.id,
+      {
+        styleNumber: String(b.styleNumber || '').trim(),
+        operationNumber: String(b.operationNumber || '').trim(),
+        operationName: String(b.operationName || '').trim(),
+        machineType: String(b.machineType || '').trim(),
+        stitchType: String(b.stitchType || '').trim(),
+        seamLengthCm: Number(b.seamLengthCm),
+        spi: Number(b.spi),
+        wastagePct: Number(b.wastagePct ?? 0),
+        threadType: b.threadType || 'All',
+        needleConsumption: Number(b.needleConsumption ?? 0),
+        bobbinConsumption: Number(b.bobbinConsumption ?? 0),
+        looperConsumption: Number(b.looperConsumption ?? 0),
+        calculatedConsumption: Number(b.calculatedConsumption ?? 0),
+        approvedConsumption,
+        unit: b.unit || 'meters'
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Style thread consumption not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/style-thread-consumption/:id', async (req, res, next) => {
+  try {
+    const deleted = await StyleThreadConsumption.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Record not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Thread Requirements integrated with Line Planning (Schedule + Order + StyleThreadConsumption)
+router.get('/thread-requirements', async (req, res, next) => {
+  try {
+    const [schedules, orders, consumptions] = await Promise.all([
+      Schedule.find({ process: 'Sewing' }).lean(),
+      Order.find({}).lean(),
+      StyleThreadConsumption.find({}).lean()
+    ]);
+
+    const orderByOc = new Map(orders.map((o) => [o.ocNo, o]));
+    const consByStyle = new Map();
+    for (const c of consumptions) {
+      const key = String(c.styleNumber || '').trim().toLowerCase();
+      if (!consByStyle.has(key)) {
+        consByStyle.set(key, { totalPerGarment: 0, needle: 0, bobbin: 0, looper: 0 });
+      }
+      const entry = consByStyle.get(key);
+      entry.totalPerGarment += Number(c.approvedConsumption || 0);
+      entry.needle += Number(c.needleConsumption || 0);
+      entry.bobbin += Number(c.bobbinConsumption || 0);
+      entry.looper += Number(c.looperConsumption || 0);
+    }
+
+    const rows = schedules.map((s) => {
+      const ord = orderByOc.get(s.ocNo);
+      const styleNumber = String(ord?.style || s.ocNo || '').trim();
+      const cons = consByStyle.get(styleNumber.toLowerCase()) || { totalPerGarment: 0, needle: 0, bobbin: 0, looper: 0 };
+      const plannedQty = Number(s.qty || 0);
+      const dailyQty = Number(s.daily || 0);
+      return {
+        date: s.startDate || '',
+        lineId: s.lineId,
+        ocNo: s.ocNo,
+        styleNumber,
+        plannedQty,
+        dailyQty,
+        approvedPerGarment: Number(cons.totalPerGarment.toFixed(4)),
+        totalRequirement: Number((cons.totalPerGarment * plannedQty).toFixed(2)),
+        dailyRequirement: Number((cons.totalPerGarment * dailyQty).toFixed(2)),
+        needleRequirement: Number((cons.needle * plannedQty).toFixed(2)),
+        bobbinRequirement: Number((cons.bobbin * plannedQty).toFixed(2)),
+        looperRequirement: Number((cons.looper * plannedQty).toFixed(2))
+      };
+    });
+
+    res.json({ rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// OB (Operation Bulletin) Master
+function computeObTotals(operations = []) {
+  const totalOperations = operations.length;
+  const totalSam = Number(operations.reduce((s, op) => s + (Number(op.sam) || 0), 0).toFixed(4));
+  const totalManpower = Number(operations.reduce((s, op) => s + (Number(op.manpower) || 0), 0).toFixed(2));
+  return { totalOperations, totalSam, totalManpower };
+}
+
+router.get('/operation-bulletins', async (req, res, next) => {
+  try {
+    const filter = {};
+    if (req.query?.styleNumber) filter.styleNumber = new RegExp(String(req.query.styleNumber).trim(), 'i');
+    if (req.query?.status && req.query.status !== 'ALL') filter.status = req.query.status;
+    const items = await OperationBulletin.find(filter).sort({ updatedAt: -1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/operation-bulletins/suggest/:styleNumber', async (req, res, next) => {
+  try {
+    const styleNumber = String(req.params.styleNumber || '').trim();
+    const productType = String(req.query?.productType || '').trim();
+    const styleCategory = String(req.query?.styleCategory || '').trim();
+    const escaped = styleNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const approvedOb = await OperationBulletin.findOne({
+      styleNumber: new RegExp(`^${escaped}$`, 'i'),
+      status: 'Approved'
+    }).sort({ revisionNumber: -1 }).lean();
+
+    let similarObs = [];
+    if (!approvedOb && (productType || styleCategory)) {
+      const orConds = [];
+      if (productType) orConds.push({ productCategory: new RegExp(`^${productType.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
+      if (styleCategory) orConds.push({ styleDescription: new RegExp(styleCategory.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') });
+      if (orConds.length > 0) {
+        const candidates = await OperationBulletin.find({ status: 'Approved', $or: orConds }).limit(5).lean();
+        similarObs = candidates.map((c) => ({
+          ...c,
+          reason: productType && c.productCategory?.toLowerCase() === productType.toLowerCase()
+            ? `Matching Product Type (${c.productCategory})`
+            : `Matching Style Category`
+        }));
+      }
+    }
+
+    const [samOps, machines] = await Promise.all([
+      ObMaster.find({}).lean(),
+      MachineMatrix.find({}).lean()
+    ]);
+
+    res.json({
+      approvedOb: approvedOb || null,
+      similarObs,
+      samSuggestions: samOps,
+      machineSuggestions: Array.from(new Set(machines.map((m) => m.machineName).filter(Boolean)))
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/operation-bulletins/:id/duplicate', async (req, res, next) => {
+  try {
+    const src = await OperationBulletin.findById(req.params.id).lean();
+    if (!src) return res.status(404).json({ error: 'Source OB not found' });
+    const count = await OperationBulletin.countDocuments({});
+    const obNumber = `OB-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(count + 1).padStart(4, '0')}`;
+    const nextRev = (Number(src.revisionNumber) || 1) + 1;
+    const created = await OperationBulletin.create({
+      obNumber,
+      styleNumber: src.styleNumber,
+      styleDescription: src.styleDescription,
+      buyer: src.buyer,
+      productCategory: src.productCategory,
+      revisionNumber: nextRev,
+      effectiveDate: new Date().toISOString().slice(0, 10),
+      status: 'Draft',
+      operations: src.operations || [],
+      totalOperations: src.totalOperations,
+      totalSam: src.totalSam,
+      totalManpower: src.totalManpower,
+      createdBy: req.body?.createdBy || 'admin',
+      modifiedBy: req.body?.createdBy || 'admin',
+      revisionHistory: [{ revisionNumber: nextRev, status: 'Draft', changedBy: req.body?.createdBy || 'admin', note: `Duplicated from ${src.obNumber}` }]
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/operation-bulletins', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const styleNumber = String(b.styleNumber || '').trim();
+    if (!styleNumber) return res.status(400).json({ error: 'Style Number is required' });
+
+    const operations = Array.isArray(b.operations) ? b.operations : [];
+    const totals = computeObTotals(operations);
+    const count = await OperationBulletin.countDocuments({});
+    const obNumber = `OB-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(count + 1).padStart(4, '0')}`;
+    const user = String(b.createdBy || 'admin');
+
+    const created = await OperationBulletin.create({
+      obNumber,
+      styleNumber,
+      styleDescription: String(b.styleDescription || '').trim(),
+      buyer: String(b.buyer || '').trim(),
+      productCategory: String(b.productCategory || '').trim(),
+      revisionNumber: Number(b.revisionNumber) || 1,
+      effectiveDate: b.effectiveDate || new Date().toISOString().slice(0, 10),
+      status: 'Draft',
+      operations,
+      ...totals,
+      createdBy: user,
+      modifiedBy: user,
+      revisionHistory: [{ revisionNumber: Number(b.revisionNumber) || 1, status: 'Draft', changedBy: user, note: 'Created OB' }]
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/operation-bulletins/:id', async (req, res, next) => {
+  try {
+    const existing = await OperationBulletin.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'OB not found' });
+    if (existing.status === 'Approved') {
+      return res.status(400).json({ error: 'Approved OB cannot be overwritten. Create a new revision instead.' });
+    }
+
+    const b = req.body || {};
+    const operations = Array.isArray(b.operations) ? b.operations : existing.operations;
+    const totals = computeObTotals(operations);
+    const user = String(b.modifiedBy || 'admin');
+
+    existing.styleNumber = String(b.styleNumber || existing.styleNumber).trim();
+    existing.styleDescription = String(b.styleDescription ?? existing.styleDescription).trim();
+    existing.buyer = String(b.buyer ?? existing.buyer).trim();
+    existing.productCategory = String(b.productCategory ?? existing.productCategory).trim();
+    existing.effectiveDate = b.effectiveDate || existing.effectiveDate;
+    existing.operations = operations;
+    existing.totalOperations = totals.totalOperations;
+    existing.totalSam = totals.totalSam;
+    existing.totalManpower = totals.totalManpower;
+    existing.modifiedBy = user;
+    existing.revisionHistory.push({ revisionNumber: existing.revisionNumber, status: existing.status, changedBy: user, note: 'Updated OB' });
+
+    await existing.save();
+    res.json(existing);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/operation-bulletins/:id/status', async (req, res, next) => {
+  try {
+    const ob = await OperationBulletin.findById(req.params.id);
+    if (!ob) return res.status(404).json({ error: 'OB not found' });
+
+    const nextStatus = String(req.body?.status || '').trim();
+    const user = String(req.body?.changedBy || 'admin');
+    const note = String(req.body?.note || '').trim();
+    if (!['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Inactive'].includes(nextStatus)) {
+      return res.status(400).json({ error: 'Invalid status' });
+    }
+
+    ob.status = nextStatus;
+    ob.modifiedBy = user;
+    if (nextStatus === 'Approved') {
+      ob.approvedBy = user;
+      ob.approvedAt = new Date();
+    }
+    if (nextStatus === 'Rejected') {
+      ob.rejectionReason = note;
+    }
+    ob.revisionHistory.push({ revisionNumber: ob.revisionNumber, status: nextStatus, changedBy: user, note: note || `Status changed to ${nextStatus}` });
+    await ob.save();
+    res.json(ob);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/operation-bulletins/:id', async (req, res, next) => {
+  try {
+    const ob = await OperationBulletin.findById(req.params.id);
+    if (!ob) return res.status(404).json({ error: 'OB not found' });
+    if (ob.status === 'Approved') return res.status(400).json({ error: 'Cannot delete an Approved OB' });
+    await ob.deleteOne();
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Operation Master (Phase 1)
+router.get('/operation-master', async (req, res, next) => {
+  try {
+    const items = await OperationMaster.find({}).sort({ createdAt: -1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/operation-master', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const operationCode = String(b.operationCode || '').trim().toUpperCase();
+    const operationName = String(b.operationName || '').trim();
+    const operationCategory = String(b.operationCategory || '').trim();
+    const operationDescription = String(b.operationDescription || '').trim();
+    const defaultMachineType = String(b.defaultMachineType || '').trim();
+
+    if (!operationCode || !operationName || !operationCategory) {
+      return res.status(400).json({ error: 'Operation Code, Operation Name, and Category are required' });
+    }
+
+    const dup = await OperationMaster.findOne({ operationCode });
+    if (dup) {
+      return res.status(409).json({ error: `Operation Code "${operationCode}" already exists` });
+    }
+
+    const count = await OperationMaster.countDocuments({});
+    const operationId = `OPM-${String(count + 1).padStart(4, '0')}`;
+
+    const created = await OperationMaster.create({
+      operationId,
+      operationCode,
+      operationName,
+      operationCategory,
+      operationDescription,
+      defaultMachineType,
+      status: 'Active'
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/operation-master/:id', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const operationCode = String(b.operationCode || '').trim().toUpperCase();
+    const operationName = String(b.operationName || '').trim();
+    const operationCategory = String(b.operationCategory || '').trim();
+    const operationDescription = String(b.operationDescription || '').trim();
+    const defaultMachineType = String(b.defaultMachineType || '').trim();
+
+    if (!operationCode || !operationName || !operationCategory) {
+      return res.status(400).json({ error: 'Operation Code, Operation Name, and Category are required' });
+    }
+
+    const dup = await OperationMaster.findOne({ operationCode, _id: { $ne: req.params.id } });
+    if (dup) {
+      return res.status(409).json({ error: `Operation Code "${operationCode}" already exists` });
+    }
+
+    const updated = await OperationMaster.findByIdAndUpdate(
+      req.params.id,
+      { operationCode, operationName, operationCategory, operationDescription, defaultMachineType },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Operation not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/operation-master/:id/status', async (req, res, next) => {
+  try {
+    const op = await OperationMaster.findById(req.params.id);
+    if (!op) return res.status(404).json({ error: 'Operation not found' });
+    op.status = op.status === 'Active' ? 'Inactive' : 'Active';
+    await op.save();
+    res.json(op);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// SAM Master (Phase 2)
+function datesOverlap(fromA, toA, fromB, toB) {
+  const endA = toA || '9999-12-31';
+  const endB = toB || '9999-12-31';
+  return fromA <= endB && fromB <= endA;
+}
+
+router.get('/sam-master', async (req, res, next) => {
+  try {
+    const items = await SamMaster.find({}).sort({ createdAt: -1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/sam-master/resolve', async (req, res, next) => {
+  try {
+    const operationId = String(req.query?.operationId || '').trim();
+    const styleNumber = String(req.query?.styleNumber || '').trim();
+    const productType = String(req.query?.productType || '').trim();
+    const styleCategory = String(req.query?.styleCategory || '').trim();
+    const date = String(req.query?.date || new Date().toISOString().slice(0, 10)).trim();
+
+    if (!operationId) return res.status(400).json({ error: 'operationId is required' });
+
+    const candidates = await SamMaster.find({
+      operationId,
+      status: 'Active',
+      effectiveFrom: { $lte: date },
+      $or: [{ effectiveTo: '' }, { effectiveTo: { $gte: date } }]
+    }).lean();
+
+    const pick = (fn, source) => {
+      const matches = candidates.filter(fn);
+      if (matches.length > 1) return { conflict: true, matches, source };
+      if (matches.length === 1) return { conflict: false, record: matches[0], source };
+      return null;
+    };
+
+    const result =
+      (styleNumber && pick((c) => c.styleNumber.toLowerCase() === styleNumber.toLowerCase(), 'Style-Specific SAM')) ||
+      (productType && pick((c) => !c.styleNumber && c.productType.toLowerCase() === productType.toLowerCase(), 'Product-Type SAM')) ||
+      (styleCategory && pick((c) => !c.styleNumber && !c.productType && c.styleCategory.toLowerCase() === styleCategory.toLowerCase(), 'Style-Category SAM')) ||
+      pick((c) => !c.styleNumber && !c.productType && !c.styleCategory, 'Generic Operation SAM');
+
+    if (!result) return res.json({ found: false, record: null, source: null });
+    if (result.conflict) return res.status(409).json({ error: `Conflicting active SAM records found for ${result.source}`, matches: result.matches });
+    res.json({ found: true, record: result.record, source: result.source });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/sam-master', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const operationId = String(b.operationId || '').trim();
+    const samValue = Number(b.samValue);
+    const effectiveFrom = String(b.effectiveFrom || '').trim();
+    const effectiveTo = String(b.effectiveTo || '').trim();
+    const styleNumber = String(b.styleNumber || '').trim();
+    const styleCategory = String(b.styleCategory || '').trim();
+    const productType = String(b.productType || '').trim();
+
+    if (!operationId || Number.isNaN(samValue) || samValue <= 0 || !effectiveFrom) {
+      return res.status(400).json({ error: 'Operation, positive SAM Value, and Effective From Date are required' });
+    }
+    if (effectiveTo && effectiveTo < effectiveFrom) {
+      return res.status(400).json({ error: 'Effective To Date cannot be before Effective From Date' });
+    }
+
+    const op = await OperationMaster.findOne({ operationId }).lean();
+    if (!op) return res.status(404).json({ error: 'Selected Operation not found in Operation Master' });
+
+    const existingSameScope = await SamMaster.find({
+      operationId,
+      styleNumber,
+      styleCategory,
+      productType,
+      status: 'Active'
+    }).lean();
+
+    const overlap = existingSameScope.find((e) => datesOverlap(effectiveFrom, effectiveTo, e.effectiveFrom, e.effectiveTo));
+    if (overlap) {
+      return res.status(409).json({ error: `Overlapping active SAM record (${overlap.samId}) exists for this scope and date range` });
+    }
+
+    const count = await SamMaster.countDocuments({});
+    const samId = `SAM-${String(count + 1).padStart(4, '0')}`;
+
+    const created = await SamMaster.create({
+      samId,
+      operationRef: op._id,
+      operationId: op.operationId,
+      operationCode: op.operationCode,
+      operationName: op.operationName,
+      styleNumber,
+      styleCategory,
+      productType,
+      samValue,
+      effectiveFrom,
+      effectiveTo,
+      remarks: String(b.remarks || '').trim(),
+      status: 'Active'
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/sam-master/:id', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const samValue = Number(b.samValue);
+    const effectiveFrom = String(b.effectiveFrom || '').trim();
+    const effectiveTo = String(b.effectiveTo || '').trim();
+    if (Number.isNaN(samValue) || samValue <= 0 || !effectiveFrom) {
+      return res.status(400).json({ error: 'Positive SAM Value and Effective From Date are required' });
+    }
+    if (effectiveTo && effectiveTo < effectiveFrom) {
+      return res.status(400).json({ error: 'Effective To Date cannot be before Effective From Date' });
+    }
+
+    const updated = await SamMaster.findByIdAndUpdate(
+      req.params.id,
+      {
+        styleNumber: String(b.styleNumber || '').trim(),
+        styleCategory: String(b.styleCategory || '').trim(),
+        productType: String(b.productType || '').trim(),
+        samValue,
+        effectiveFrom,
+        effectiveTo,
+        remarks: String(b.remarks || '').trim()
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'SAM record not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/sam-master/:id/status', async (req, res, next) => {
+  try {
+    const item = await SamMaster.findById(req.params.id);
+    if (!item) return res.status(404).json({ error: 'SAM record not found' });
+    item.status = item.status === 'Active' ? 'Inactive' : 'Active';
+    await item.save();
+    res.json(item);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Smart Production Setup Suggestion (Master-Data Driven)
+router.get('/planning/smart-setup/:styleNumber', async (req, res, next) => {
+  try {
+    const styleNumber = String(req.params.styleNumber || '').trim();
+    const lineId = req.query?.lineId ? Number(req.query.lineId) : null;
+    const category = String(req.query?.category || '').trim();
+    const difficulty = String(req.query?.difficulty || '').trim();
+    if (!styleNumber) return res.status(400).json({ error: 'Style Number or Name is required' });
+
+    const escaped = styleNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const styleRegex = new RegExp(`^${escaped}$`, 'i');
+
+    // 1. Check Style Master first (exact Style Name + Category + Difficulty, then Style Code + Category + Difficulty)
+    let styleMasterMatch = null;
+    if (category && difficulty) {
+      styleMasterMatch =
+        (await StyleMaster.findOne({ styleName: styleRegex, category: new RegExp(`^${category}$`, 'i'), difficultyLevel: new RegExp(`^${difficulty}$`, 'i'), status: 'Active' }).lean()) ||
+        (await StyleMaster.findOne({ styleCode: styleRegex, category: new RegExp(`^${category}$`, 'i'), difficultyLevel: new RegExp(`^${difficulty}$`, 'i'), status: 'Active' }).lean());
+    }
+
+    const [order, obByStyle, obByRef, machines, threadConsumptions, lines] = await Promise.all([
+      Order.findOne({ $or: [{ style: styleRegex }, { ocNo: styleRegex }] }).lean(),
+      OperationBulletin.findOne({ styleNumber: styleRegex }).sort({ revisionNumber: -1 }).lean(),
+      styleMasterMatch?.referenceObNumber
+        ? OperationBulletin.findOne({ obNumber: styleMasterMatch.referenceObNumber }).lean()
+        : Promise.resolve(null),
+      MachineMatrix.find({}).lean(),
+      StyleThreadConsumption.find({ styleNumber: styleRegex }).lean(),
+      Line.find({}).lean()
+    ]);
+
+    const exactOb = obByRef || obByStyle;
+
+    let obUsed = exactOb;
+    let obSource = exactOb ? `Exact Style OB (${exactOb.obNumber} v${exactOb.revisionNumber})` : null;
+    let isSimilarOb = false;
+
+    if (!obUsed && order?.dept) {
+      const similar = await OperationBulletin.findOne({
+        productCategory: new RegExp(order.dept, 'i')
+      }).sort({ revisionNumber: -1 }).lean();
+      if (similar) {
+        obUsed = similar;
+        obSource = `Similar Style OB (${similar.styleNumber} - ${similar.obNumber})`;
+        isSimilarOb = true;
+      }
+    }
+
+    const lineObj = lineId ? lines.find((l) => l.id === lineId) : lines[0];
+    const lineMachines = machines.filter((m) => !lineId || String(m.line).toLowerCase().includes(String(lineId)));
+
+    // Machine requirements vs available
+    const reqMachineCounts = new Map();
+    const operations = (obUsed?.operations || []).map((op) => {
+      const mType = op.machineType || '';
+      if (mType) reqMachineCounts.set(mType, (reqMachineCounts.get(mType) || 0) + (Number(op.manpower) || 1));
+      return {
+        ...op,
+        source: obSource || 'OB Master'
+      };
+    });
+
+    const machineRequirements = Array.from(reqMachineCounts.entries()).map(([machineType, requiredQty]) => {
+      const availableQty = lineMachines.filter((m) => m.machineName?.toLowerCase() === machineType.toLowerCase()).length;
+      const shortage = Math.max(0, requiredQty - availableQty);
+      return { machineType, requiredQty, availableQty, shortage, source: 'Machine Master' };
+    });
+
+    const requiredOperators = Number(operations.reduce((s, o) => s + (Number(o.manpower) || 0), 0).toFixed(2));
+    const availableOperators = lineObj?.mp ?? null;
+
+    const totalThreadPerGarment = Number(threadConsumptions.reduce((s, t) => s + (Number(t.approvedConsumption) || 0), 0).toFixed(4));
+
+    const totalObSam = obUsed ? Number(obUsed.totalSam || 0) : null;
+    const lineCapPerDay = lineObj?.cap?.Sewing ?? null;
+
+    const missingData = [];
+    if (!order && !styleMasterMatch) missingData.push('Style / Order Master record not found');
+    if (!obUsed) missingData.push('OB not found for this style');
+    if (threadConsumptions.length === 0) missingData.push('Thread Consumption Master not configured for this style');
+    if (!lineObj) missingData.push('Line Capacity Master not configured');
+
+    res.json({
+      styleInfo: {
+        styleNumber: styleMasterMatch?.styleCode || styleNumber,
+        styleName: styleMasterMatch?.styleName || order?.style || obUsed?.styleDescription || '',
+        productCategory: styleMasterMatch?.category || obUsed?.productCategory || order?.dept || '',
+        productType: styleMasterMatch?.productType || order?.type || '',
+        buyer: order?.buyer || obUsed?.buyer || '',
+        orderQty: order?.ordQty || order?.qty || null,
+        source: styleMasterMatch ? 'Style Master' : order ? 'Order/Style Master' : obUsed ? obSource : 'Missing'
+      },
+      obSource,
+      isSimilarOb,
+      operations,
+      machineRequirements,
+      manpower: {
+        requiredOperators,
+        availableOperators,
+        shortage: availableOperators !== null ? Math.max(0, requiredOperators - availableOperators) : null,
+        source: lineObj ? 'Line Capacity Master' : 'Missing'
+      },
+      threadRequirements: {
+        items: threadConsumptions,
+        totalPerGarment: totalThreadPerGarment,
+        totalEstimated: order?.qty ? Number((totalThreadPerGarment * Number(order.qty)).toFixed(2)) : null,
+        source: threadConsumptions.length > 0 ? 'Thread Consumption Master' : 'Missing'
+      },
+      attachments: {
+        items: [],
+        source: 'Attachment & Folder Master (Not Configured)'
+      },
+      capacity: {
+        totalObSam,
+        lineCapPerDay,
+        source: obUsed ? 'Calculated from OB & Line Capacity' : 'Missing'
+      },
+      missingData
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Style Master
+router.get('/style-master', async (req, res, next) => {
+  try {
+    const items = await StyleMaster.find({}).sort({ styleName: 1, category: 1, difficultyLevel: 1 }).lean();
+    res.json(items);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/style-master', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const styleName = String(b.styleName || '').trim();
+    const styleCode = String(b.styleCode || '').trim();
+    const category = String(b.category || '').trim();
+    const difficultyLevel = String(b.difficultyLevel || 'Normal').trim();
+    if (!styleName || !styleCode || !category) {
+      return res.status(400).json({ error: 'Style Name, Style Code, and Category are required' });
+    }
+    const dup = await StyleMaster.findOne({ styleName, category, difficultyLevel });
+    if (dup) {
+      return res.status(409).json({ error: `Configuration already exists for ${styleName} (${category} / ${difficultyLevel})` });
+    }
+    const count = await StyleMaster.countDocuments({});
+    const styleId = `STY-${String(count + 1).padStart(4, '0')}`;
+    const created = await StyleMaster.create({
+      styleId,
+      styleName,
+      styleCode,
+      styleDescription: String(b.styleDescription || '').trim(),
+      productType: String(b.productType || '').trim(),
+      category,
+      difficultyLevel,
+      referenceObId: b.referenceObId || null,
+      referenceObNumber: String(b.referenceObNumber || '').trim(),
+      status: 'Active'
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/style-master/:id', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const updated = await StyleMaster.findByIdAndUpdate(
+      req.params.id,
+      {
+        styleName: String(b.styleName || '').trim(),
+        styleCode: String(b.styleCode || '').trim(),
+        styleDescription: String(b.styleDescription || '').trim(),
+        productType: String(b.productType || '').trim(),
+        category: String(b.category || '').trim(),
+        difficultyLevel: String(b.difficultyLevel || 'Normal').trim(),
+        referenceObId: b.referenceObId || null,
+        referenceObNumber: String(b.referenceObNumber || '').trim()
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Style Master record not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/style-master/:id/status', async (req, res, next) => {
+  try {
+    const item = await StyleMaster.findById(req.params.id);
+    if (!item) return res.status(404).json({ error: 'Style Master record not found' });
+    item.status = item.status === 'Active' ? 'Inactive' : 'Active';
+    await item.save();
+    res.json(item);
   } catch (err) {
     next(err);
   }

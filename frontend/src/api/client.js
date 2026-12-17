@@ -90,5 +90,42 @@ export const api = {
   getUnits: () => request('/units'),
   createUnit: (payload) => request('/units', { method: 'POST', body: JSON.stringify(payload) }),
   updateUnit: (id, payload) => request(`/units/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
-  deleteUnit: (id) => request(`/units/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  deleteUnit: (id) => request(`/units/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getThreadStandards: () => request('/thread-standards'),
+  createThreadStandard: (payload) => request('/thread-standards', { method: 'POST', body: JSON.stringify(payload) }),
+  updateThreadStandard: (id, payload) => request(`/thread-standards/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  toggleThreadStandard: (id) => request(`/thread-standards/${encodeURIComponent(id)}/toggle`, { method: 'PATCH' }),
+  getStyleThreadConsumptions: () => request('/style-thread-consumption'),
+  createStyleThreadConsumption: (payload) => request('/style-thread-consumption', { method: 'POST', body: JSON.stringify(payload) }),
+  updateStyleThreadConsumption: (id, payload) => request(`/style-thread-consumption/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteStyleThreadConsumption: (id) => request(`/style-thread-consumption/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getThreadRequirements: () => request('/thread-requirements'),
+  getOperationBulletins: (params = '') => request(`/operation-bulletins${params}`),
+  suggestOperationBulletin: (styleNumber) => request(`/operation-bulletins/suggest/${encodeURIComponent(styleNumber)}`),
+  createOperationBulletin: (payload) => request('/operation-bulletins', { method: 'POST', body: JSON.stringify(payload) }),
+  updateOperationBulletin: (id, payload) => request(`/operation-bulletins/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  updateOperationBulletinStatus: (id, payload) => request(`/operation-bulletins/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  duplicateOperationBulletin: (id) => request(`/operation-bulletins/${encodeURIComponent(id)}/duplicate`, { method: 'POST' }),
+  deleteOperationBulletin: (id) => request(`/operation-bulletins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getOperationMaster: () => request('/operation-master'),
+  createOperationMaster: (payload) => request('/operation-master', { method: 'POST', body: JSON.stringify(payload) }),
+  updateOperationMaster: (id, payload) => request(`/operation-master/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  toggleOperationMasterStatus: (id) => request(`/operation-master/${encodeURIComponent(id)}/status`, { method: 'PATCH' }),
+  getSamMaster: () => request('/sam-master'),
+  resolveSamMaster: (params) => request(`/sam-master/resolve?${new URLSearchParams(params).toString()}`),
+  createSamMaster: (payload) => request('/sam-master', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSamMaster: (id, payload) => request(`/sam-master/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  toggleSamMasterStatus: (id) => request(`/sam-master/${encodeURIComponent(id)}/status`, { method: 'PATCH' }),
+  getSmartSetup: (styleNumber, lineId, category, difficulty) => {
+    const p = new URLSearchParams();
+    if (lineId) p.set('lineId', lineId);
+    if (category) p.set('category', category);
+    if (difficulty) p.set('difficulty', difficulty);
+    const qs = p.toString();
+    return request(`/planning/smart-setup/${encodeURIComponent(styleNumber)}${qs ? `?${qs}` : ''}`);
+  },
+  getStyleMaster: () => request('/style-master'),
+  createStyleMaster: (payload) => request('/style-master', { method: 'POST', body: JSON.stringify(payload) }),
+  updateStyleMaster: (id, payload) => request(`/style-master/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  toggleStyleMasterStatus: (id) => request(`/style-master/${encodeURIComponent(id)}/status`, { method: 'PATCH' })
 };
