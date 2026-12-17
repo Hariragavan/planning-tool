@@ -25,8 +25,11 @@ export default async function handler(req, res) {
   try {
     await initialization;
   } catch (error) {
-    console.error('Vercel API initialization failed:', error);
-    return res.status(503).json({ error: 'API initialization failed' });
+    console.error('Vercel API initialization failed:', error.message);
+    const message = error.message.includes('MONGODB_URI is required')
+      ? error.message
+      : 'Database connection failed. Verify MONGODB_URI and MongoDB network access.';
+    return res.status(503).json({ error: message });
   }
 
   return app(req, res);

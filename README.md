@@ -9,19 +9,15 @@ Full-stack garment production planning & ERP application converted from the sing
 
 ## Setup & Run
 
-### 1. Backend (Express + MongoDB)
+### 1. Install dependencies
 ```bash
-cd backend
-cp .env.example .env
 npm install
-npm run dev
 ```
-The backend runs on `http://localhost:5000` and automatically seeds the initial demo data if MongoDB is empty.
 
-### 2. Frontend (React + Vite)
+For local development, copy `backend/.env.example` to `backend/.env` and set `MONGODB_URI` to a reachable MongoDB database.
+
+### 2. Start the app
 ```bash
-cd frontend
-npm install
 npm run dev
 ```
-The frontend runs on `http://localhost:5173` and proxies `/api` requests to `http://localhost:5000`.
+This starts both services together: the Vite frontend at `http://localhost:5173` and the Express API at `http://localhost:5000`. Vite proxies `/api` requests to the API. The backend seeds initial demo data when MongoDB is empty.

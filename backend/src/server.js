@@ -16,6 +16,9 @@ app.use('/api', apiRouter);
 
 app.use((err, req, res, next) => {
   console.error(err);
+  if (/MongooseServerSelectionError|MongoNetworkError|MongoNotConnectedError/.test(err?.name || '')) {
+    return res.status(503).json({ error: 'Database unavailable. Verify MONGODB_URI and MongoDB network access.' });
+  }
   res.status(500).json({ error: err.message || 'Internal Server Error' });
 });
 
