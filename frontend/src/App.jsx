@@ -21,6 +21,7 @@ import OrdersTab from './components/OrdersTab';
 import AlertsTab from './components/AlertsTab';
 import ReportsTab from './components/ReportsTab';
 import MasterSettingsTab from './components/MasterSettingsTab';
+import MastersTab from './components/MastersTab';
 import {
   DelayAlertOverlay,
   EditScheduledModal,
@@ -421,6 +422,9 @@ export default function App() {
           <ReportsTab state={state} />
         )}
 
+        {activeTab === 'masters' && (
+          <MastersTab />
+        )}
         {activeTab === 'settings' && (
           <MasterSettingsTab
             state={state}
