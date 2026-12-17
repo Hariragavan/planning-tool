@@ -11,7 +11,6 @@ import {
 import LoginPage from './components/LoginPage';
 import Header from './components/Header';
 import DashboardTab from './components/DashboardTab';
-import ExcelImportTab from './components/ExcelImportTab';
 import LinePlanningTab from './components/LinePlanningTab';
 import ProductionMonitoringTab from './components/ProductionMonitoringTab';
 import PlanDailyTab from './components/PlanDailyTab';
@@ -334,17 +333,6 @@ export default function App() {
       <main className="flex-1 w-full max-w-[1920px] mx-auto px-4 lg:px-6 py-4 space-y-4">
         {activeTab === 'dashboard' && (
           <DashboardTab state={state} onNavigate={setActiveTab} />
-        )}
-
-        {activeTab === 'excel' && (
-          <ExcelImportTab
-            importsHistory={state.planningImports || []}
-            onConfirmImport={async (payload) => {
-              const res = await api.importExcel({ ...payload, importedBy: user.username });
-              await refreshState();
-              showToast(`Imported ${res.insertedCount} orders from ${payload.fileName}`, 'success');
-            }}
-          />
         )}
 
         {activeTab === 'planning' && (

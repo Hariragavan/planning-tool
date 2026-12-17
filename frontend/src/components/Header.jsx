@@ -3,7 +3,6 @@ import { Bell, ChevronDown, LogOut } from 'lucide-react';
 
 const PRIMARY_TABS = [
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'excel', label: 'Excel Import' },
   { id: 'planning', label: 'Line Planning' },
   { id: 'monitoring', label: 'Production Monitoring' },
   { id: 'studio', label: 'Visual & Dynamic Planning' },

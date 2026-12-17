@@ -7,7 +7,6 @@ import ColourWise from '../models/ColourWise.js';
 import Invoice from '../models/Invoice.js';
 import LockedDaily from '../models/LockedDaily.js';
 import User from '../models/User.js';
-import PlanningImport from '../models/PlanningImport.js';
 import DailyProduction from '../models/DailyProduction.js';
 import ScheduleVersion from '../models/ScheduleVersion.js';
 import Alert from '../models/Alert.js';
@@ -38,7 +37,7 @@ async function recordScheduleVersion({ changeType, changedBy = 'planner', reason
 }
 
 async function getHydratedState() {
-  const [lines, orders, schedulesRaw, holidays, colourWise, invoices, lockedRaw, dailyProduction, planningImports, scheduleVersions, alerts, settings, syncLogs, users] = await Promise.all([
+  const [lines, orders, schedulesRaw, holidays, colourWise, invoices, lockedRaw, dailyProduction, scheduleVersions, alerts, settings, syncLogs, users] = await Promise.all([
     Line.find({}).sort({ id: 1 }).lean(),
     Order.find({}).sort({ createdAt: -1 }).lean(),
     Schedule.find({}).sort({ orderIndex: 1 }).lean(),
@@ -47,7 +46,6 @@ async function getHydratedState() {
     Invoice.find({}).sort({ createdAt: -1 }).lean(),
     LockedDaily.find({}).lean(),
     DailyProduction.find({}).sort({ date: -1 }).lean(),
-    PlanningImport.find({}).sort({ createdAt: -1 }).limit(30).lean(),
     ScheduleVersion.find({}).sort({ version: -1 }).limit(50).lean(),
     Alert.find({}).sort({ createdAt: -1 }).lean(),
     MasterSettings.findOne({ key: 'default' }).lean(),
@@ -84,7 +82,6 @@ async function getHydratedState() {
     invoices,
     lockedDaily,
     dailyProduction,
-    planningImports,
     scheduleVersions,
     alerts,
     settings,
@@ -682,6 +679,125 @@ router.post('/ob-master/bulk', async (req, res, next) => {
     const inserted = await ObMaster.insertMany(items);
     const allItems = await ObMaster.find({}).sort({ styleName: 1, operation: 1 }).lean();
     res.status(201).json({ insertedCount: inserted.length, items: allItems });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Live IoT -> Visual & Dynamic Planning Rollover
+router.post('/production/sync-rollover', async (req, res, next) => {
+  try {
+    const targetDate = req.body?.date || new Date().toISOString().slice(0, 10);
+    const live = await getLiveProduction(targetDate);
+    const rows = Array.isArray(live?.rows) ? live.rows : [];
+
+    const schedules = await Schedule.find({ process: 'Sewing' }).sort({ lineId: 1, position: 1 });
+    const orders = await Order.find({}).lean();
+    const orderByOc = new Map(orders.map((o) => [o.ocNo, o]));
+
+    let updatedCount = 0;
+    const details = [];
+
+    for (const row of rows) {
+      const lineMatch = String(row.lineNo || '').match(/\d+/);
+      const lineId = lineMatch ? Number(lineMatch[0]) : null;
+      const styleKey = String(row.styleNo || '').trim().toLowerCase();
+      const actualPieces = Number(row.totalPieces || 0);
+      if (!lineId || !styleKey) continue;
+
+      const sched = schedules.find((s) => {
+        if (s.lineId !== lineId) return false;
+        const ord = orderByOc.get(s.ocNo);
+        const sStyle = String(ord?.style || s.ocNo || '').trim().toLowerCase();
+        return sStyle === styleKey || s.ocNo.toLowerCase() === styleKey;
+      });
+      if (!sched) continue;
+
+      const dailyTarget = Number(sched.daily || 0);
+      if (dailyTarget <= 0) continue;
+
+      if (actualPieces < dailyTarget) {
+        const remaining = dailyTarget - actualPieces;
+        await DailyProduction.findOneAndUpdate(
+          { date: targetDate, lineId, ocNo: sched.ocNo },
+          { date: targetDate, lineId, ocNo: sched.ocNo, planned: dailyTarget, actual: actualPieces, remaining },
+          { upsert: true, new: true }
+        );
+        // Roll over remaining pieces into schedule qty so next working day absorbs it
+        sched.qty = Number(sched.qty || 0) + remaining;
+        await sched.save();
+        updatedCount++;
+        details.push({ lineId, ocNo: sched.ocNo, planned: dailyTarget, actual: actualPieces, rolledOver: remaining });
+      } else {
+        // Completed today + remaining: do not change dynamically
+        details.push({ lineId, ocNo: sched.ocNo, planned: dailyTarget, actual: actualPieces, rolledOver: 0 });
+      }
+    }
+
+    res.json({ liveDate: targetDate, updatedCount, details });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Auto-schedule an upcoming style based on previous daily actual output + delivery date
+router.post('/schedules/auto-schedule-style', async (req, res, next) => {
+  try {
+    const ocNo = String(req.body?.ocNo || '').trim();
+    const process = String(req.body?.process || 'Sewing').trim();
+    if (!ocNo) return res.status(400).json({ error: 'ocNo is required' });
+
+    const order = await Order.findOne({ ocNo }).lean();
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+
+    const lines = await Line.find({}).sort({ id: 1 }).lean();
+    if (lines.length === 0) return res.status(400).json({ error: 'No lines configured' });
+
+    const recentProd = await DailyProduction.find({}).sort({ date: -1 }).limit(100).lean();
+    const avgByLine = new Map();
+    for (const p of recentProd) {
+      if (!avgByLine.has(p.lineId)) avgByLine.set(p.lineId, []);
+      if (Number(p.actual) > 0) avgByLine.get(p.lineId).push(Number(p.actual));
+    }
+
+    const existingSchedules = await Schedule.find({ process }).lean();
+    let bestLine = lines[0];
+    let bestScore = Infinity;
+    let bestDaily = lines[0]?.cap?.[process] || 800;
+
+    for (const line of lines) {
+      const actuals = avgByLine.get(line.id) || [];
+      const avgActual = actuals.length > 0
+        ? Math.round(actuals.reduce((a, b) => a + b, 0) / actuals.length)
+        : (line.cap?.[process] || 800);
+      const lineLoadDays = existingSchedules
+        .filter((s) => s.lineId === line.id)
+        .reduce((sum, s) => sum + Math.ceil((s.qty || 0) / Math.max(1, s.daily || avgActual)), 0);
+      const newDays = Math.ceil((order.qty || 0) / Math.max(1, avgActual));
+      const score = lineLoadDays + newDays;
+      if (score < bestScore) {
+        bestScore = score;
+        bestLine = line;
+        bestDaily = avgActual;
+      }
+    }
+
+    const maxPos = existingSchedules
+      .filter((s) => s.lineId === bestLine.id)
+      .reduce((m, s) => Math.max(m, s.position ?? -1), -1);
+
+    const created = await Schedule.create({
+      process,
+      lineId: bestLine.id,
+      position: maxPos + 1,
+      ocNo: order.ocNo,
+      qty: order.qty,
+      daily: bestDaily,
+      mp: bestLine.mp || 30,
+      startDate: new Date().toISOString().slice(0, 10)
+    });
+
+    res.status(201).json({ schedule: created, lineId: bestLine.id, daily: bestDaily });
   } catch (err) {
     next(err);
   }

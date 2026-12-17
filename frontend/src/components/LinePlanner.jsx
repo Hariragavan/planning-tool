@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Calendar, Layers, Plus, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Calendar, Layers, Plus, Search, RefreshCw, Sparkles } from 'lucide-react';
+import { api } from '../api/client';
 import {
   PLAN_START_ISO,
   GANTT_DAYS,
@@ -26,6 +27,56 @@ export default function LinePlanner({
   const activeProcess = 'Sewing';
   const [draggedOcNo, setDraggedOcNo] = useState(null);
   const [dragPreview, setDragPreview] = useState({});
+  const [syncingIot, setSyncingIot] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+  const [liveStyleKeys, setLiveStyleKeys] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const live = await api.getLiveProduction();
+        const rows = Array.isArray(live?.rows) ? live.rows : [];
+        if (active && rows.length > 0) {
+          setLiveStyleKeys(new Set(rows.map((r) => String(r.styleNo || '').trim().toLowerCase()).filter(Boolean)));
+        }
+      } catch {
+        // ignore if live API unavailable
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const isLiveStyle = (ocNo) => {
+    if (!liveStyleKeys || liveStyleKeys.size === 0) return true;
+    const ord = state.orders.find((o) => o.ocNo === ocNo);
+    const styleKey = String(ord?.style || ocNo || '').trim().toLowerCase();
+    const ocKey = String(ocNo || '').trim().toLowerCase();
+    return liveStyleKeys.has(styleKey) || liveStyleKeys.has(ocKey);
+  };
+
+  const handleSyncIotRollover = async () => {
+    setSyncingIot(true);
+    setSyncMsg('');
+    try {
+      const res = await api.syncLiveRollover();
+      setSyncMsg(`IoT Synced (${res.liveDate}): ${res.updatedCount} style(s) rolled over`);
+      window.location.reload();
+    } catch (err) {
+      setSyncMsg(err.message || 'IoT sync failed');
+    } finally {
+      setSyncingIot(false);
+    }
+  };
+
+  const handleAutoSchedule = async (ocNo) => {
+    try {
+      await api.autoScheduleStyle({ ocNo, process: activeProcess });
+      window.location.reload();
+    } catch (err) {
+      setSyncMsg(err.message || 'Auto-schedule failed');
+    }
+  };
 
   let totalScheduled = 0;
   let onTimeCount = 0;
@@ -36,6 +87,7 @@ export default function LinePlanner({
   const lineSchedules = state.lines.map((line) => {
     const sched = computeLineSchedule(state, line.id, activeProcess);
     totalMP += Number(line.mp);
+    sched.items = sched.items.filter((it) => isLiveStyle(it.ocNo));
     sched.items.forEach((it) => {
       assignedOcSet.add(it.ocNo);
       totalScheduled++;
@@ -111,8 +163,18 @@ export default function LinePlanner({
           </span>
           <span className="hidden md:inline-flex items-center gap-1.5 ml-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-[11px] font-medium text-slate-600">
             <Calendar className="w-3.5 h-3.5 text-blue-600" />
-            Plan Start: <strong className="text-slate-900">15-12-2026</strong> (Sundays & Holidays Auto-Skipped)
+            Plan Start: <strong className="text-slate-900">{isoToDDMMYYYY(PLAN_START_ISO)}</strong> (Sundays & Holidays Auto-Skipped)
           </span>
+          <button
+            type="button"
+            onClick={handleSyncIotRollover}
+            disabled={syncingIot}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingIot ? 'animate-spin' : ''}`} />
+            {syncingIot ? 'Syncing IoT...' : 'Sync Live IoT Rollover'}
+          </button>
+          {syncMsg && <span className="text-xs font-medium text-emerald-700">{syncMsg}</span>}
         </div>
 
         {/* Compact KPI Row */}
@@ -209,6 +271,17 @@ export default function LinePlanner({
                     Del: {isoToDDMMYYYY(o.delDate)}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleAutoSchedule(o.ocNo);
+                  }}
+                  className="mt-2 w-full inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Auto-Schedule
+                </button>
               </div>
             ))
           )}
