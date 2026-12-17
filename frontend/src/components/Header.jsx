@@ -1,140 +1,138 @@
-import { useState } from 'react';
-import { Bell, ChevronDown, LogOut } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Bell,
+  Boxes,
+  CalendarDays,
+  ChevronLeft,
+  ClipboardList,
+  Factory,
+  FileSpreadsheet,
+  LayoutDashboard,
+  LogOut,
+  Settings2,
+  Sparkles,
+  PanelLeftClose,
+  PanelLeftOpen
+} from 'lucide-react';
 
-const PRIMARY_TABS = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'excel', label: 'Excel Import' },
-  { id: 'planning', label: 'Line Planning' },
-  { id: 'monitoring', label: 'Production Monitoring' },
-  { id: 'studio', label: 'Visual & Dynamic Planning' },
-  { id: 'ai', label: 'AI Assistant' }
+const NAV_GROUPS = [
+  {
+    label: 'OVERVIEW',
+    items: [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }]
+  },
+  {
+    label: 'PLANNING',
+    items: [
+      { id: 'excel', label: 'Excel Import', icon: FileSpreadsheet },
+      { id: 'planning', label: 'Line Planning', icon: CalendarDays },
+      { id: 'studio', label: 'Visual Planning', icon: Boxes },
+      { id: 'ai', label: 'AI Assistant', icon: Sparkles }
+    ]
+  },
+  {
+    label: 'OPERATIONS',
+    items: [
+      { id: 'monitoring', label: 'Production Monitoring', icon: Activity },
+      { id: 'orders', label: 'Order Management', icon: ClipboardList },
+      { id: 'alerts', label: 'Alerts', icon: Bell },
+      { id: 'reports', label: 'Reports', icon: BarChart3 }
+    ]
+  },
+  {
+    label: 'MASTERS',
+    items: [
+      { id: 'masters', label: 'Master Data', icon: Factory },
+      { id: 'settings', label: 'Master Settings', icon: Settings2 }
+    ]
+  }
 ];
 
-const MORE_TABS = [
-  { id: 'orders', label: 'Order Management' },
-  { id: 'alerts', label: 'Alerts & Notifications' },
-  { id: 'reports', label: 'Reports' },
-  { id: 'masters', label: 'Masters' },
-  { id: 'settings', label: 'Master Settings' }
-];
-
-export default function Header({ activeTab, onSwitchTab, user, alertCount = 0, onLogout }) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const isMoreActive = MORE_TABS.some((t) => t.id === activeTab);
-
+export default function Header({ activeTab, onSwitchTab, user, alertCount = 0, onLogout, expanded, onToggle }) {
   return (
-    <header className="sticky top-0 z-30 w-full bg-white border-b border-slate-200 shadow-xs">
-      <div className="max-w-[1920px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-3">
-        {/* Brand */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-black text-xs">
-            CTC
+    <aside
+      className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ${expanded ? 'w-64' : 'w-[76px]'}`}
+      aria-label="Main navigation"
+    >
+      <div className={`flex h-[72px] shrink-0 items-center border-b border-slate-100 ${expanded ? 'justify-between px-4' : 'justify-center px-2'}`}>
+        {expanded && (
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-950 text-xs font-black tracking-wide text-white">CTC</div>
+            <div className="min-w-0 leading-tight">
+              <h1 className="truncate text-sm font-extrabold text-slate-900">Smart Sewing Planner</h1>
+              <p className="mt-1 text-[10px] font-medium text-slate-500">Production Intelligence</p>
+            </div>
           </div>
-          <div className="leading-tight hidden sm:block">
-            <h1 className="text-xs font-extrabold text-slate-900">Smart Sewing Planner</h1>
-            <p className="text-[10px] text-slate-500">Production Intelligence</p>
-          </div>
-        </div>
+        )}
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          aria-label={expanded ? 'Collapse navigation' : 'Expand navigation'}
+          title={expanded ? 'Collapse navigation' : 'Expand navigation'}
+        >
+          {expanded ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
+        </button>
+      </div>
 
-        {/* Compact Top Navigation (No Left Sidebar) */}
-        <nav className="hidden lg:flex items-center gap-1">
-          {PRIMARY_TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => onSwitchTab(t.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                activeTab === t.id
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-
-          {/* More Dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => setMoreOpen((v) => !v)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors ${
-                isMoreActive
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <span>More</span>
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-            {moreOpen && (
-              <div
-                onMouseLeave={() => setMoreOpen(false)}
-                className="absolute right-0 mt-1.5 w-52 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-50"
-              >
-                {MORE_TABS.map((t) => (
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+        {NAV_GROUPS.map((group) => (
+          <section key={group.label}>
+            {expanded ? (
+              <h2 className="mb-2 px-3 text-[10px] font-bold tracking-[0.14em] text-slate-400">{group.label}</h2>
+            ) : (
+              <div className="mx-auto mb-2 h-px w-8 bg-slate-200" aria-hidden="true" />
+            )}
+            <div className="space-y-1">
+              {group.items.map(({ id, label, icon: Icon }) => {
+                const active = activeTab === id;
+                return (
                   <button
-                    key={t.id}
-                    onClick={() => {
-                      onSwitchTab(t.id);
-                      setMoreOpen(false);
-                    }}
-                    className={`w-full text-left px-4 py-2 text-xs font-semibold flex items-center justify-between ${
-                      activeTab === t.id ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
-                    }`}
+                    key={id}
+                    type="button"
+                    onClick={() => onSwitchTab(id)}
+                    className={`group flex w-full items-center rounded-xl py-2.5 text-left text-sm font-semibold transition-colors ${expanded ? 'gap-3 px-3' : 'justify-center px-2'} ${active ? 'bg-indigo-50 text-indigo-800' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950'}`}
+                    title={expanded ? undefined : label}
+                    aria-current={active ? 'page' : undefined}
                   >
-                    <span>{t.label}</span>
-                    {t.id === 'alerts' && alertCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
-                        {alertCount}
+                    <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-indigo-700' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                    {expanded && <span className="min-w-0 flex-1 truncate">{label}</span>}
+                    {id === 'alerts' && alertCount > 0 && (
+                      <span className={`${expanded ? 'ml-auto' : 'absolute ml-5 -mt-5'} min-w-5 rounded-full bg-rose-600 px-1.5 py-0.5 text-center text-[10px] font-bold leading-none text-white`}>
+                        {alertCount > 99 ? '99+' : alertCount}
                       </span>
                     )}
+                    {active && expanded && <ChevronLeft className="h-3.5 w-3.5 rotate-180 text-indigo-400" />}
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </nav>
-
-        {/* Right: Alerts Badge + User + Logout */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => onSwitchTab('alerts')}
-            className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100"
-            title="Alerts & Notifications"
-          >
-            <Bell className="w-4 h-4" />
-            {alertCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[9px] font-bold">
-                {alertCount}
-              </span>
-            )}
-          </button>
-          <span className="hidden md:inline text-xs font-semibold text-slate-700 px-2">
-            {user?.fullName || user?.username} ({user?.role})
-          </span>
-          <button
-            onClick={onLogout}
-            title="Sign Out"
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile / Tablet Horizontal Scroll Nav */}
-      <div className="lg:hidden px-4 pb-2 flex items-center gap-1.5 overflow-x-auto">
-        {[...PRIMARY_TABS, ...MORE_TABS].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => onSwitchTab(t.id)}
-            className={`shrink-0 px-3 py-1 rounded-lg text-xs font-semibold ${
-              activeTab === t.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {t.label}
-          </button>
+                );
+              })}
+            </div>
+          </section>
         ))}
+      </nav>
+
+      <div className={`shrink-0 border-t border-slate-100 p-3 ${expanded ? '' : 'flex flex-col items-center'}`}>
+        <div className={`mb-2 flex min-h-10 items-center ${expanded ? 'gap-2.5 px-2' : 'justify-center'}`}>
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold uppercase text-slate-700">
+            {(user?.fullName || user?.username || 'U').slice(0, 1)}
+          </div>
+          {expanded && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-bold text-slate-800">{user?.fullName || user?.username}</p>
+              <p className="mt-0.5 truncate text-[10px] capitalize text-slate-500">{user?.role}</p>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className={`flex w-full items-center rounded-lg py-2 text-xs font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700 ${expanded ? 'gap-2.5 px-3' : 'justify-center'}`}
+          title="Sign out"
+        >
+          <LogOut className="h-4 w-4" />
+          {expanded && 'Sign out'}
+        </button>
       </div>
-    </header>
+    </aside>
   );
 }

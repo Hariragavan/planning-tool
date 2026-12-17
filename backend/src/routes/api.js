@@ -15,6 +15,7 @@ import MasterSettings from '../models/MasterSettings.js';
 import IntegrationSyncLog from '../models/IntegrationSyncLog.js';
 import MachineMatrix from '../models/MachineMatrix.js';
 import ObMaster from '../models/ObMaster.js';
+import Unit from '../models/Unit.js';
 import { syncFromIoT } from '../services/iotService.js';
 import { getTnaReadinessStatus } from '../services/tnaService.js';
 import { resetDatabase } from '../utils/seedData.js';
@@ -123,6 +124,93 @@ router.get('/state', async (req, res, next) => {
   try {
     const state = await getHydratedState();
     res.json(state);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Manufacturing unit master
+function normalizeUnitPayload(body = {}) {
+  const shifts = Array.isArray(body.shifts) ? body.shifts : [];
+  const zones = Array.isArray(body.zones) ? body.zones : [];
+  return {
+    name: String(body.name || '').trim(),
+    createdBy: String(body.createdBy || '').trim(),
+    effectiveDate: String(body.effectiveDate || '').trim(),
+    shifts: shifts.map((shift, index) => ({
+      number: index + 1,
+      startTime: String(shift.startTime || '').trim(),
+      endTime: String(shift.endTime || '').trim(),
+      breaks: (Array.isArray(shift.breaks) ? shift.breaks : []).map((item) => ({
+        name: String(item.name || '').trim(),
+        startTime: String(item.startTime || '').trim(),
+        endTime: String(item.endTime || '').trim()
+      })).filter((item) => item.name || item.startTime || item.endTime)
+    })),
+    zones: zones.map((zone) => ({
+      name: String(zone.name || '').trim(),
+      lineNames: [...new Set((Array.isArray(zone.lineNames) ? zone.lineNames : [])
+        .map((line) => String(line || '').trim())
+        .filter(Boolean))]
+    }))
+  };
+}
+
+function validateUnitPayload(unit) {
+  if (!unit.name) return 'Unit name is required';
+  if (!unit.createdBy) return 'Created by is required';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(unit.effectiveDate)) return 'A valid effective date is required';
+  if (unit.zones.length === 0 || unit.zones.some((zone) => !zone.name)) return 'Add at least one named zone';
+  if (unit.shifts.length < 1 || unit.shifts.length > 3) return 'Choose between one and three shifts';
+  const validTime = (time) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  if (unit.shifts.some((shift) => !validTime(shift.startTime) || !validTime(shift.endTime))) {
+    return 'Enter a start and end time for every shift';
+  }
+  if (unit.shifts.some((shift) => shift.breaks.some((item) => !item.name || !validTime(item.startTime) || !validTime(item.endTime)))) {
+    return 'Each break needs a name, start time, and end time';
+  }
+  return null;
+}
+
+router.get('/units', async (req, res, next) => {
+  try {
+    res.json(await Unit.find({}).sort({ createdAt: 1 }).lean());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/units', async (req, res, next) => {
+  try {
+    const payload = normalizeUnitPayload(req.body);
+    const validationError = validateUnitPayload(payload);
+    if (validationError) return res.status(400).json({ error: validationError });
+    res.status(201).json(await Unit.create(payload));
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ error: 'A unit with this name already exists' });
+    next(err);
+  }
+});
+
+router.put('/units/:id', async (req, res, next) => {
+  try {
+    const payload = normalizeUnitPayload(req.body);
+    const validationError = validateUnitPayload(payload);
+    if (validationError) return res.status(400).json({ error: validationError });
+    const updated = await Unit.findByIdAndUpdate(req.params.id, payload, { new: true, runValidators: true });
+    if (!updated) return res.status(404).json({ error: 'Unit not found' });
+    res.json(updated);
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ error: 'A unit with this name already exists' });
+    next(err);
+  }
+});
+
+router.delete('/units/:id', async (req, res, next) => {
+  try {
+    const deleted = await Unit.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Unit not found' });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

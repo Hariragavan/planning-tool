@@ -46,6 +46,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [dockSearch, setDockSearch] = useState('');
+  const [sidebarExpanded, setSidebarExpanded] = useState(true);
 
   const [delayAlert, setDelayAlert] = useState(null);
   const [editScheduled, setEditScheduled] = useState(null);
@@ -322,16 +323,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6FA]">
+    <div className="min-h-screen bg-[#F4F6FA]">
       <Header
         activeTab={activeTab}
         onSwitchTab={setActiveTab}
         user={user}
         alertCount={activeAlertCount}
         onLogout={handleLogout}
+        expanded={sidebarExpanded}
+        onToggle={() => setSidebarExpanded((value) => !value)}
       />
 
-      <main className="flex-1 w-full max-w-[1920px] mx-auto px-4 lg:px-6 py-4 space-y-4">
+      <main
+        className="min-h-screen min-w-0 px-4 py-5 transition-[margin] duration-200 md:px-6"
+        style={{ marginLeft: sidebarExpanded ? 256 : 76 }}
+      >
         {activeTab === 'dashboard' && (
           <DashboardTab state={state} onNavigate={setActiveTab} />
         )}
@@ -423,7 +429,7 @@ export default function App() {
         )}
 
         {activeTab === 'masters' && (
-          <MastersTab />
+          <MastersTab onToast={showToast} currentUser={user} />
         )}
         {activeTab === 'settings' && (
           <MasterSettingsTab

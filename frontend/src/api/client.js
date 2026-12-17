@@ -84,5 +84,9 @@ export const api = {
   deleteObMaster: (id) =>
     request(`/ob-master/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   bulkImportObMaster: (payload) =>
-    request('/ob-master/bulk', { method: 'POST', body: JSON.stringify(payload) })
+    request('/ob-master/bulk', { method: 'POST', body: JSON.stringify(payload) }),
+  getUnits: () => request('/units'),
+  createUnit: (payload) => request('/units', { method: 'POST', body: JSON.stringify(payload) }),
+  updateUnit: (id, payload) => request(`/units/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteUnit: (id) => request(`/units/${encodeURIComponent(id)}`, { method: 'DELETE' })
 };
