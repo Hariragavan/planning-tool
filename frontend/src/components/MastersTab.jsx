@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { Plus, Pencil, Trash2, Upload, Download, Search, Cpu, ClipboardList, Check, X } from 'lucide-react';
+import { Plus, Pencil, Trash2, Upload, Download, Search, Cpu, ClipboardList, Check, X, Factory } from 'lucide-react';
 import { api } from '../api/client';
+import UnitsSection from './UnitsSection';
 
 function findColVal(entries, candidates) {
   for (const [k, v] of entries) {
@@ -43,14 +44,26 @@ const OB_TYPE_BADGE = {
   Hard: 'bg-rose-50 text-rose-700 border-rose-200'
 };
 
-export default function MastersTab({ onToast }) {
-  const [subTab, setSubTab] = useState('machine'); // 'machine' | 'ob'
+export default function MastersTab({ onToast, currentUser }) {
+  const [subTab, setSubTab] = useState('units');
 
   return (
     <div className="space-y-6">
       {/* Sub-navigation inside Masters */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-3">
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab('units')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+              subTab === 'units'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Factory className="w-4 h-4" />
+            Units
+          </button>
           <button
             type="button"
             onClick={() => setSubTab('machine')}
@@ -61,7 +74,7 @@ export default function MastersTab({ onToast }) {
             }`}
           >
             <Cpu className="w-4 h-4" />
-            Machine Matrix
+            Machine Master
           </button>
           <button
             type="button"
@@ -73,12 +86,14 @@ export default function MastersTab({ onToast }) {
             }`}
           >
             <ClipboardList className="w-4 h-4" />
-            OB Master
+            SMV Master
           </button>
         </div>
       </div>
 
-      {subTab === 'machine' ? (
+      {subTab === 'units' ? (
+        <UnitsSection onToast={onToast} currentUser={currentUser} />
+      ) : subTab === 'machine' ? (
         <MachineMatrixSection onToast={onToast} />
       ) : (
         <ObMasterSection onToast={onToast} />
