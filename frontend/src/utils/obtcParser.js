@@ -1,19 +1,20 @@
 import * as XLSX from 'xlsx';
 
 export const OBTC_MACHINE_FACTORS = {
-  '4TOL': { factor: 18, needlePct: 0.25, looperPct: 0.75 },
-  '3TOL': { factor: 15, needlePct: 0.20, looperPct: 0.80 },
-  '2TFL': { factor: 5.5, needlePct: 0.25, looperPct: 0.75 },
-  '3TFL': { factor: 18, needlePct: 0.30, looperPct: 0.70 },
-  '4TFL2': { factor: 11, needlePct: 0.25, looperPct: 0.75 },
-  '5TFL': { factor: 28, needlePct: 0.30, looperPct: 0.70 },
-  '6TFS': { factor: 33, needlePct: 0.30, looperPct: 0.70 },
-  SNLS: { factor: 2.5, needlePct: 0.50, looperPct: 0.50 },
-  DNLS: { factor: 5, needlePct: 0.50, looperPct: 0.50 },
-  MNCS: { factor: 11, needlePct: 0.50, looperPct: 0.50 },
-  'BUTTON HOLE': { factor: 50, needlePct: 1.0, looperPct: 0 },
-  'BUTTON MC': { factor: 40, needlePct: 1.0, looperPct: 0 },
-  ZIGZAG: { factor: 7, needlePct: 0.50, looperPct: 0.50 }
+  '4TOL': { needles: 2, loopers: 2, factor: 18, needlePct: 0.25, looperPct: 0.75 },
+  '3TOL': { needles: 1, loopers: 2, factor: 15, needlePct: 0.20, looperPct: 0.80 },
+  '2TFL': { needles: 1, loopers: 1, factor: 5.5, needlePct: 0.25, looperPct: 0.75 },
+  '3TFL': { needles: 2, loopers: 1, factor: 18, needlePct: 0.30, looperPct: 0.70 },
+  '4TFL2': { needles: 2, loopers: 2, factor: 11, needlePct: 0.25, looperPct: 0.75 },
+  '5TFL': { needles: 3, loopers: 2, factor: 28, needlePct: 0.30, looperPct: 0.70 },
+  '6TFS': { needles: 4, loopers: 2, factor: 33, needlePct: 0.30, looperPct: 0.70 },
+  SNLS: { needles: 1, loopers: 1, factor: 2.5, needlePct: 0.50, looperPct: 0.50 },
+  DNLS: { needles: 2, loopers: 2, factor: 5, needlePct: 0.50, looperPct: 0.50 },
+  MNCS: { needles: 2, loopers: 2, factor: 11, needlePct: 0, looperPct: 0 },
+  'BUTTON HOLE': { needles: 0, loopers: 0, factor: 50, needlePct: 1.0, looperPct: 0 },
+  'BUTTON MC': { needles: 0, loopers: 0, factor: 40, needlePct: 1.0, looperPct: 0 },
+  TABLE: { needles: 0, loopers: 0, factor: 0, needlePct: 0, looperPct: 0 },
+  ZIGZAG: { needles: 1, loopers: 1, factor: 7, needlePct: 0.50, looperPct: 0.50 }
 };
 
 export function parseObtcWorkbook(buffer) {
@@ -25,6 +26,12 @@ export function parseObtcWorkbook(buffer) {
   let styleNumber = '';
   let styleDescription = '';
   let buyer = '';
+  let factory = '';
+  let preparedOn = '';
+  let preparedBy = '';
+  let workingMin = 600;
+  let operators = 15;
+  let allowance = 1.2;
   let headerRowIdx = -1;
   const colMap = {};
 
@@ -35,6 +42,18 @@ export function parseObtcWorkbook(buffer) {
       if (cell === 'STYLE NO' || cell === 'STYLE NO.') styleNumber = String(row[c + 1] || '').trim();
       if (cell === 'DESCRIPTION') styleDescription = String(row[c + 1] || '').trim();
       if (cell === 'BUYER') buyer = String(row[c + 1] || '').trim();
+      if (cell === 'FACTORY') factory = String(row[c + 1] || '').trim();
+      if (cell === 'PREPARED BY') preparedBy = String(row[c + 1] || '').trim();
+      if (cell === 'PREPARED ON') {
+        const value = row[c + 1];
+        if (typeof value === 'number') {
+          const date = new Date(Date.UTC(1899, 11, 30) + value * 86400000);
+          preparedOn = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+        } else preparedOn = String(value || '').trim();
+      }
+      if (cell === 'WORKING MIN') workingMin = Number(row[c + 1]) || workingMin;
+      if (cell === 'NO.OF OPERATORS' || cell === 'NO. OF OPERATORS') operators = Number(row[c + 1]) || operators;
+      if (cell === 'ALLOWANCE FACTOR' || cell === 'ALLOWANCE') allowance = Number(row[c + 1]) || allowance;
       if (cell === 'OPERATION') headerRowIdx = r;
     }
     if (headerRowIdx !== -1) {
@@ -48,6 +67,8 @@ export function parseObtcWorkbook(buffer) {
         else if (h === 'MACHINE SMV' || h === 'SMV' || h === 'SAM') colMap.sam = idx;
         else if (h === 'ATTACHMENT') colMap.attachment = idx;
         else if (h === 'ALLOCATED W/S') colMap.ws = idx;
+        else if (h === 'ALLOCATED MC') colMap.mc = idx;
+        else if (h === 'FREQUENCY' || h === 'FREQ.') colMap.frequency = idx;
       });
       break;
     }
@@ -58,6 +79,7 @@ export function parseObtcWorkbook(buffer) {
   const operations = [];
   for (let r = headerRowIdx + 1; r < matrix.length; r++) {
     const row = matrix[r] || [];
+    if (row.some((value) => String(value || '').trim().toUpperCase() === 'SEWING MACHINES')) break;
     const sNoRaw = colMap.sNo !== undefined ? row[colMap.sNo] : operations.length + 1;
     const sNo = Number(sNoRaw);
     const opName = String(row[colMap.op] || '').trim();
@@ -68,7 +90,9 @@ export function parseObtcWorkbook(buffer) {
     const threadType = colMap.threadType !== undefined ? String(row[colMap.threadType] || '').trim() || '-' : '-';
     const sam = colMap.sam !== undefined ? Number(row[colMap.sam]) || 0 : 0;
     const attachment = colMap.attachment !== undefined ? String(row[colMap.attachment] || '').trim() : '';
-    const allocatedWs = colMap.ws !== undefined ? Number(row[colMap.ws]) || 1 : 1;
+    const allocatedWs = colMap.ws !== undefined && row[colMap.ws] !== '' ? Number(row[colMap.ws]) : 1;
+    const allocatedMc = colMap.mc !== undefined && row[colMap.mc] !== '' ? Number(row[colMap.mc]) : 1;
+    const frequency = colMap.frequency !== undefined ? Number(row[colMap.frequency]) || 1 : 1;
 
     const mf = OBTC_MACHINE_FACTORS[machine.toUpperCase()] || { factor: 0, needlePct: 0, looperPct: 0 };
     const totalCm = seamLengthCm * mf.factor;
@@ -88,6 +112,8 @@ export function parseObtcWorkbook(buffer) {
       manpower: allocatedWs,
       remarks: threadType !== '-' ? `Thread: ${threadType}` : '',
       seamLengthCm,
+      frequency,
+      allocatedMc,
       threadType,
       needleMeters: Number(((needleCm / 100) * 1.2).toFixed(4)),
       looperMeters: Number(((looperCm / 100) * 1.2).toFixed(4)),
@@ -95,5 +121,5 @@ export function parseObtcWorkbook(buffer) {
     });
   }
 
-  return { styleNumber, styleDescription, buyer, operations };
+  return { styleNumber, styleDescription, buyer, factory, preparedOn, preparedBy, workingMin, operators, allowance, operations };
 }

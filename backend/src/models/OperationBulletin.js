@@ -13,6 +13,19 @@ const obOperationSchema = new mongoose.Schema({
   samModifiedBy: { type: String, default: '' },
   samModifiedAt: { type: Date, default: null },
   manpower: { type: Number, required: true, min: 0, default: 1 },
+  seamLengthCm: { type: Number, min: 0, default: 0 },
+  frequency: { type: Number, min: 0, default: 1 },
+  threadType: { type: String, enum: ['B', 'C', '-'], default: 'B' },
+  attachment: { type: String, default: '', trim: true },
+  allocatedWs: { type: Number, min: 0, default: 1 },
+  allocatedMc: { type: Number, min: 0, default: 1 },
+  requiredWs: { type: Number, min: 0, default: 0 },
+  targetPerHour: { type: Number, default: 0 },
+  balancedPcsPerHour: { type: Number, default: 0 },
+  balanceDifference: { type: Number, default: 0 },
+  threadFactorCm: { type: Number, min: 0, default: 0 },
+  needleCm: { type: Number, min: 0, default: 0 },
+  looperCm: { type: Number, min: 0, default: 0 },
   remarks: { type: String, default: '', trim: true }
 }, { _id: false });
 
@@ -30,6 +43,7 @@ const operationBulletinSchema = new mongoose.Schema({
   styleDescription: { type: String, default: '', trim: true },
   buyer: { type: String, default: '', trim: true },
   productCategory: { type: String, default: '', trim: true },
+  obtc: { type: mongoose.Schema.Types.Mixed, default: {} },
   revisionNumber: { type: Number, default: 1, min: 1 },
   effectiveDate: { type: String, default: () => new Date().toISOString().slice(0, 10) },
   status: {

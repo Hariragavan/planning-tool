@@ -1250,6 +1250,7 @@ router.post('/operation-bulletins/:id/duplicate', async (req, res, next) => {
       styleDescription: src.styleDescription,
       buyer: src.buyer,
       productCategory: src.productCategory,
+      obtc: src.obtc || {},
       revisionNumber: nextRev,
       effectiveDate: new Date().toISOString().slice(0, 10),
       status: 'Draft',
@@ -1285,6 +1286,7 @@ router.post('/operation-bulletins', async (req, res, next) => {
       styleDescription: String(b.styleDescription || '').trim(),
       buyer: String(b.buyer || '').trim(),
       productCategory: String(b.productCategory || '').trim(),
+      obtc: b.obtc && typeof b.obtc === 'object' ? b.obtc : {},
       revisionNumber: Number(b.revisionNumber) || 1,
       effectiveDate: b.effectiveDate || new Date().toISOString().slice(0, 10),
       status: 'Draft',
@@ -1317,6 +1319,7 @@ router.put('/operation-bulletins/:id', async (req, res, next) => {
     existing.styleDescription = String(b.styleDescription ?? existing.styleDescription).trim();
     existing.buyer = String(b.buyer ?? existing.buyer).trim();
     existing.productCategory = String(b.productCategory ?? existing.productCategory).trim();
+    if (b.obtc && typeof b.obtc === 'object') existing.obtc = b.obtc;
     existing.effectiveDate = b.effectiveDate || existing.effectiveDate;
     existing.operations = operations;
     existing.totalOperations = totals.totalOperations;
