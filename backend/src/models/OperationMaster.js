@@ -6,6 +6,7 @@ const operationMasterSchema = new mongoose.Schema({
   operationName: { type: String, required: true, trim: true },
   operationCategory: { type: String, required: true, trim: true },
   operationDescription: { type: String, default: '', trim: true },
+  machineRef: { type: mongoose.Schema.Types.ObjectId, ref: 'MachineMaster', default: null },
   defaultMachineType: { type: String, default: '', trim: true },
   status: {
     type: String,

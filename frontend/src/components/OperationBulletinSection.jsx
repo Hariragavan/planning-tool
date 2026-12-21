@@ -254,6 +254,8 @@ function ObFormView({ initialOb, onCancel, onSaved, onToast }) {
     styleDescription: initialOb?.styleDescription || '',
     buyer: initialOb?.buyer || '',
     productCategory: initialOb?.productCategory || '',
+    smvType: initialOb?.smvType || 'Basic Style SMV',
+    smvCategory: initialOb?.smvCategory || 'Kids',
     revisionNumber: initialOb?.revisionNumber || 1,
     effectiveDate: initialOb?.effectiveDate || new Date().toISOString().slice(0, 10)
   });
@@ -261,6 +263,7 @@ function ObFormView({ initialOb, onCancel, onSaved, onToast }) {
     initialOb?.operations?.length ? initialOb.operations : [emptyOp(1)]
   );
   const [opMasterList, setOpMasterList] = useState([]);
+  const [smvTypes, setSmvTypes] = useState([]);
   const [suggestions, setSuggestions] = useState({ approvedOb: null, similarObs: [], samSuggestions: [], machineSuggestions: [] });
   const [saving, setSaving] = useState(false);
   const [dragIdx, setDragIdx] = useState(null);
@@ -270,6 +273,7 @@ function ObFormView({ initialOb, onCancel, onSaved, onToast }) {
     api.getOperationMaster().then((data) => {
       if (Array.isArray(data)) setOpMasterList(data.filter((o) => o.status === 'Active'));
     }).catch(() => {});
+    api.getSmvMaster().then((data) => setSmvTypes(Array.isArray(data) ? data.map((item) => item.smvType) : [])).catch(() => {});
   }, []);
 
   const checkSuggestions = async (styleNo) => {
@@ -309,15 +313,14 @@ function ObFormView({ initialOb, onCancel, onSaved, onToast }) {
         let resolvedSam = 0;
         let samSource = 'SAM Not Available – Please Configure SAM Master.';
         try {
-          const res = await api.resolveSamMaster({
+          const res = await api.resolveSmvMaster({
             operationId: opMaster.operationId,
-            styleNumber: form.styleNumber || '',
-            productType: form.productCategory || '',
-            date: form.effectiveDate || ''
+            smvType: form.smvType,
+            category: form.smvCategory
           });
-          if (res?.found && res.record) {
-            resolvedSam = res.record.samValue;
-            samSource = res.source;
+          if (res?.found) {
+            resolvedSam = res.sam;
+            samSource = `${res.smvType} · ${form.smvCategory}`;
           }
         } catch {
           // keep not available message
@@ -451,6 +454,18 @@ function ObFormView({ initialOb, onCancel, onSaved, onToast }) {
         <div>
           <label className="block text-[11px] font-medium text-slate-500 mb-1">Product Category</label>
           <input type="text" value={form.productCategory} onChange={(e) => setForm({ ...form, productCategory: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-slate-500 mb-1">SMV Type</label>
+          <select value={form.smvType} onChange={(e) => setForm({ ...form, smvType: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg">
+            {(smvTypes.length ? smvTypes : ['Basic Style SMV']).map((type) => <option key={type}>{type}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-slate-500 mb-1">SAM Category</label>
+          <select value={form.smvCategory} onChange={(e) => setForm({ ...form, smvCategory: e.target.value })} className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg">
+            {['Kids', 'Womens', 'Mens'].map((category) => <option key={category}>{category}</option>)}
+          </select>
         </div>
         <div>
           <label className="block text-[11px] font-medium text-slate-500 mb-1">Revision</label>

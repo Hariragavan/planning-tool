@@ -21,6 +21,8 @@ import OperationMaster from '../models/OperationMaster.js';
 import SamMaster from '../models/SamMaster.js';
 import StyleMaster from '../models/StyleMaster.js';
 import Unit from '../models/Unit.js';
+import MachineMaster from '../models/MachineMaster.js';
+import SmvMaster from '../models/SmvMaster.js';
 import { syncFromIoT } from '../services/iotService.js';
 import { getTnaReadinessStatus } from '../services/tnaService.js';
 import { resetDatabase } from '../utils/seedData.js';
@@ -1333,7 +1335,48 @@ router.delete('/operation-bulletins/:id', async (req, res, next) => {
   }
 });
 
-// Operation Master (Phase 1)
+// Machine Master
+router.get('/machine-master', async (req, res, next) => {
+  try {
+    res.json(await MachineMaster.find({}).sort({ machineName: 1 }).lean());
+  } catch (err) { next(err); }
+});
+
+router.post('/machine-master', async (req, res, next) => {
+  try {
+    const machineName = String(req.body?.machineName || '').trim();
+    if (!machineName) return res.status(400).json({ error: 'Machine name is required' });
+    if (await MachineMaster.findOne({ machineName })) return res.status(409).json({ error: 'Machine name already exists' });
+    res.status(201).json(await MachineMaster.create({ machineName }));
+  } catch (err) { next(err); }
+});
+
+router.put('/machine-master/:id', async (req, res, next) => {
+  try {
+    const machineName = String(req.body?.machineName || '').trim();
+    if (!machineName) return res.status(400).json({ error: 'Machine name is required' });
+    if (await MachineMaster.findOne({ machineName, _id: { $ne: req.params.id } })) return res.status(409).json({ error: 'Machine name already exists' });
+    const updated = await MachineMaster.findByIdAndUpdate(req.params.id, { machineName }, { new: true, runValidators: true });
+    if (!updated) return res.status(404).json({ error: 'Machine not found' });
+    await OperationMaster.updateMany({ machineRef: updated._id }, { $set: { defaultMachineType: machineName } });
+    await SmvMaster.updateMany({ 'rows.machineRef': updated._id }, { $set: { 'rows.$[row].machineName': machineName } }, { arrayFilters: [{ 'row.machineRef': updated._id }] });
+    res.json(updated);
+  } catch (err) { next(err); }
+});
+
+router.delete('/machine-master/:id', async (req, res, next) => {
+  try {
+    const machine = await MachineMaster.findById(req.params.id);
+    if (!machine) return res.status(404).json({ error: 'Machine not found' });
+    if (await OperationMaster.exists({ $or: [{ machineRef: machine._id }, { defaultMachineType: machine.machineName }] })) {
+      return res.status(409).json({ error: 'Machine is assigned to an operation. Reassign the operation first.' });
+    }
+    await machine.deleteOne();
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// Operation Master
 router.get('/operation-master', async (req, res, next) => {
   try {
     const items = await OperationMaster.find({}).sort({ createdAt: -1 }).lean();
@@ -1346,31 +1389,31 @@ router.get('/operation-master', async (req, res, next) => {
 router.post('/operation-master', async (req, res, next) => {
   try {
     const b = req.body || {};
-    const operationCode = String(b.operationCode || '').trim().toUpperCase();
     const operationName = String(b.operationName || '').trim();
-    const operationCategory = String(b.operationCategory || '').trim();
     const operationDescription = String(b.operationDescription || '').trim();
-    const defaultMachineType = String(b.defaultMachineType || '').trim();
-
-    if (!operationCode || !operationName || !operationCategory) {
-      return res.status(400).json({ error: 'Operation Code, Operation Name, and Category are required' });
+    const machine = b.machineRef
+      ? await MachineMaster.findById(b.machineRef)
+      : b.machineName
+        ? await MachineMaster.findOne({ machineName: String(b.machineName).trim(), status: 'Active' })
+        : null;
+    if (!operationName || !machine) return res.status(400).json({ error: 'Operation name and an active machine are required' });
+    let sequence = (await OperationMaster.countDocuments({})) + 1;
+    let operationCode = String(b.operationCode || '').trim().toUpperCase();
+    if (!operationCode) {
+      do { operationCode = `OPM-${String(sequence++).padStart(4, '0')}`; }
+      while (await OperationMaster.exists({ operationCode }));
     }
-
-    const dup = await OperationMaster.findOne({ operationCode });
-    if (dup) {
-      return res.status(409).json({ error: `Operation Code "${operationCode}" already exists` });
-    }
-
-    const count = await OperationMaster.countDocuments({});
-    const operationId = `OPM-${String(count + 1).padStart(4, '0')}`;
+    if (await OperationMaster.exists({ operationCode })) return res.status(409).json({ error: `Operation Code "${operationCode}" already exists` });
+    if (await OperationMaster.findOne({ operationName, machineRef: machine._id })) return res.status(409).json({ error: 'This operation and machine combination already exists' });
 
     const created = await OperationMaster.create({
-      operationId,
+      operationId: operationCode,
       operationCode,
       operationName,
-      operationCategory,
+      operationCategory: String(b.operationCategory || 'General').trim(),
       operationDescription,
-      defaultMachineType,
+      machineRef: machine._id,
+      defaultMachineType: machine.machineName,
       status: 'Active'
     });
     res.status(201).json(created);
@@ -1381,32 +1424,48 @@ router.post('/operation-master', async (req, res, next) => {
 
 router.put('/operation-master/:id', async (req, res, next) => {
   try {
+    const current = await OperationMaster.findById(req.params.id);
+    if (!current) return res.status(404).json({ error: 'Operation not found' });
     const b = req.body || {};
-    const operationCode = String(b.operationCode || '').trim().toUpperCase();
+    const operationCode = String(b.operationCode || current.operationCode).trim().toUpperCase();
     const operationName = String(b.operationName || '').trim();
-    const operationCategory = String(b.operationCategory || '').trim();
-    const operationDescription = String(b.operationDescription || '').trim();
-    const defaultMachineType = String(b.defaultMachineType || '').trim();
-
-    if (!operationCode || !operationName || !operationCategory) {
-      return res.status(400).json({ error: 'Operation Code, Operation Name, and Category are required' });
-    }
+    const operationCategory = String(b.operationCategory || current.operationCategory || 'General').trim();
+    const operationDescription = String(b.operationDescription ?? current.operationDescription ?? '').trim();
+    const machine = b.machineRef
+      ? await MachineMaster.findById(b.machineRef)
+      : b.machineName
+        ? await MachineMaster.findOne({ machineName: String(b.machineName).trim(), status: 'Active' })
+        : await MachineMaster.findById(current.machineRef);
+    if (!operationName || !machine) return res.status(400).json({ error: 'Operation name and an active machine are required' });
 
     const dup = await OperationMaster.findOne({ operationCode, _id: { $ne: req.params.id } });
-    if (dup) {
-      return res.status(409).json({ error: `Operation Code "${operationCode}" already exists` });
-    }
+    if (dup) return res.status(409).json({ error: `Operation Code "${operationCode}" already exists` });
 
     const updated = await OperationMaster.findByIdAndUpdate(
       req.params.id,
-      { operationCode, operationName, operationCategory, operationDescription, defaultMachineType },
+      { operationId: operationCode, operationCode, operationName, operationCategory, operationDescription, machineRef: machine._id, defaultMachineType: machine.machineName },
       { new: true, runValidators: true }
     );
-    if (!updated) return res.status(404).json({ error: 'Operation not found' });
+    await SmvMaster.updateMany({ 'rows.operationRef': updated._id }, { $set: { 'rows.$[row].operationId': updated.operationId, 'rows.$[row].operationName': updated.operationName, 'rows.$[row].machineRef': machine._id, 'rows.$[row].machineName': machine.machineName } }, { arrayFilters: [{ 'row.operationRef': updated._id }] });
     res.json(updated);
   } catch (err) {
     next(err);
   }
+});
+
+router.delete('/operation-master/:id', async (req, res, next) => {
+  try {
+    const operation = await OperationMaster.findById(req.params.id);
+    if (!operation) return res.status(404).json({ error: 'Operation not found' });
+    if (await SmvMaster.exists({ 'rows.operationRef': operation._id })) {
+      return res.status(409).json({ error: 'Operation is used by an SMV type. Remove it from that type first.' });
+    }
+    if (await SamMaster.exists({ operationId: operation.operationId })) {
+      return res.status(409).json({ error: 'Operation is used by a legacy SAM record. Remove that record first.' });
+    }
+    await operation.deleteOne();
+    res.json({ ok: true });
+  } catch (err) { next(err); }
 });
 
 router.patch('/operation-master/:id/status', async (req, res, next) => {
@@ -1421,7 +1480,98 @@ router.patch('/operation-master/:id/status', async (req, res, next) => {
   }
 });
 
-// SAM Master (Phase 2)
+// SMV Master: each type contains operation rows with category-specific SAM values.
+async function normalizeSmvRows(rows = []) {
+  if (!Array.isArray(rows)) throw new Error('SMV rows must be an array');
+  const normalized = [];
+  for (const [index, item] of rows.entries()) {
+    const operation = await OperationMaster.findById(item.operationRef);
+    if (!operation) throw new Error(`Row ${index + 1}: operation was not found`);
+    const machine = item.machineRef
+      ? await MachineMaster.findById(item.machineRef)
+      : await MachineMaster.findOne({ machineName: String(item.machineName || '').trim(), status: 'Active' });
+    if (!machine) throw new Error(`Row ${index + 1}: machine was not found`);
+    const kidsSam = Number(item.kidsSam);
+    const womensSam = Number(item.womensSam);
+    const mensSam = Number(item.mensSam);
+    if ([kidsSam, womensSam, mensSam].some((value) => !Number.isFinite(value) || value < 0) || kidsSam + womensSam + mensSam <= 0) {
+      throw new Error(`Row ${index + 1}: enter a SAM value for at least one category`);
+    }
+    normalized.push({
+      _id: item._id || undefined,
+      operationRef: operation._id,
+      operationId: operation.operationId,
+      operationName: operation.operationName,
+      machineRef: machine._id,
+      machineName: machine.machineName,
+      kidsSam,
+      womensSam,
+      mensSam
+    });
+  }
+  return normalized;
+}
+
+router.get('/smv-master', async (req, res, next) => {
+  try { res.json(await SmvMaster.find({}).sort({ createdAt: 1 }).lean()); }
+  catch (err) { next(err); }
+});
+
+router.get('/smv-master/resolve', async (req, res, next) => {
+  try {
+    const { operationId, smvType, category } = req.query;
+    const field = ({ Kids: 'kidsSam', Womens: 'womensSam', Mens: 'mensSam' })[category];
+    if (!operationId || !field) return res.status(400).json({ error: 'operationId and category (Kids, Womens, or Mens) are required' });
+    const query = { rows: { $elemMatch: { operationId: String(operationId) } } };
+    if (smvType) query.smvType = String(smvType);
+    const masters = await SmvMaster.find(query).lean();
+    const matches = masters.flatMap((master) => master.rows
+      .filter((row) => row.operationId === String(operationId))
+      .map((row) => ({ smvType: master.smvType, sam: row[field], machineName: row.machineName })));
+    if (!matches.length) return res.json({ found: false });
+    const preferred = matches.find((match) => match.smvType === smvType) || matches[0];
+    res.json({ found: true, ...preferred });
+  } catch (err) { next(err); }
+});
+
+router.post('/smv-master', async (req, res, next) => {
+  try {
+    const smvType = String(req.body?.smvType || '').trim();
+    if (!smvType) return res.status(400).json({ error: 'SMV type name is required' });
+    if (await SmvMaster.findOne({ smvType })) return res.status(409).json({ error: 'SMV type already exists' });
+    const rows = await normalizeSmvRows(req.body.rows || []);
+    res.status(201).json(await SmvMaster.create({ smvType, rows }));
+  } catch (err) {
+    if (err.message.startsWith('Row ') || err.message === 'SMV rows must be an array') return res.status(400).json({ error: err.message });
+    next(err);
+  }
+});
+
+router.put('/smv-master/:id', async (req, res, next) => {
+  try {
+    const existing = await SmvMaster.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'SMV type not found' });
+    const smvType = String(req.body?.smvType || existing.smvType).trim();
+    if (await SmvMaster.findOne({ smvType, _id: { $ne: existing._id } })) return res.status(409).json({ error: 'SMV type already exists' });
+    existing.smvType = smvType;
+    existing.rows = await normalizeSmvRows(req.body.rows || []);
+    await existing.save();
+    res.json(existing);
+  } catch (err) {
+    if (err.message.startsWith('Row ') || err.message === 'SMV rows must be an array') return res.status(400).json({ error: err.message });
+    next(err);
+  }
+});
+
+router.delete('/smv-master/:id', async (req, res, next) => {
+  try {
+    const deleted = await SmvMaster.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'SMV type not found' });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// Legacy SAM Master (kept for existing planning setup lookups)
 function datesOverlap(fromA, toA, fromB, toB) {
   const endA = toA || '9999-12-31';
   const endB = toB || '9999-12-31';
