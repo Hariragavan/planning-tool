@@ -118,7 +118,6 @@ export const api = {
   toggleOperationMasterStatus: (id) => request(`/operation-master/${encodeURIComponent(id)}/status`, { method: 'PATCH' }),
   getSmvMaster: () => request('/smv-master'),
   resolveSmvMaster: (params) => request(`/smv-master/resolve?${new URLSearchParams(params).toString()}`),
-  resolveSmvMaster: (params) => request(`/smv-master/resolve?${new URLSearchParams(params).toString()}`),
   createSmvMaster: (payload) => request('/smv-master', { method: 'POST', body: JSON.stringify(payload) }),
   updateSmvMaster: (id, payload) => request(`/smv-master/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteSmvMaster: (id) => request(`/smv-master/${encodeURIComponent(id)}`, { method: 'DELETE' }),

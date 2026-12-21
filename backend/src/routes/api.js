@@ -1512,8 +1512,23 @@ async function normalizeSmvRows(rows = []) {
   return normalized;
 }
 
+function normalizeStyleColors(colors = []) {
+  if (!Array.isArray(colors)) throw new Error('Colors must be an array');
+  return colors.map((entry, index) => {
+    const color = String(entry?.color || '').trim();
+    const quantity = Number(entry?.quantity || 0);
+    if (!Number.isFinite(quantity) || quantity < 0) throw new Error(`Color ${index + 1}: quantity must be zero or greater`);
+    return { color, quantity };
+  }).filter((entry) => entry.color);
+}
+
 router.get('/smv-master', async (req, res, next) => {
-  try { res.json(await SmvMaster.find({}).sort({ createdAt: 1 }).lean()); }
+  try {
+    const legacy = await SmvMaster.findOne({ smvType: 'Basic Style SMV' });
+    const styleOneExists = await SmvMaster.exists({ smvType: 'Style 1' });
+    if (legacy && !styleOneExists) { legacy.smvType = 'Style 1'; await legacy.save(); }
+    res.json(await SmvMaster.find({}).sort({ createdAt: 1 }).lean());
+  }
   catch (err) { next(err); }
 });
 
@@ -1540,9 +1555,9 @@ router.post('/smv-master', async (req, res, next) => {
     if (!smvType) return res.status(400).json({ error: 'SMV type name is required' });
     if (await SmvMaster.findOne({ smvType })) return res.status(409).json({ error: 'SMV type already exists' });
     const rows = await normalizeSmvRows(req.body.rows || []);
-    res.status(201).json(await SmvMaster.create({ smvType, rows }));
+    res.status(201).json(await SmvMaster.create({ smvType, styleNumber: req.body.styleNumber || '', ioNumber: req.body.ioNumber || '', poNumber: req.body.poNumber || '', colors: normalizeStyleColors(req.body.colors || []), rows }));
   } catch (err) {
-    if (err.message.startsWith('Row ') || err.message === 'SMV rows must be an array') return res.status(400).json({ error: err.message });
+    if (err.message.startsWith('Row ') || err.message.startsWith('Color ') || err.message === 'Colors must be an array' || err.message === 'SMV rows must be an array') return res.status(400).json({ error: err.message });
     next(err);
   }
 });
@@ -1554,11 +1569,15 @@ router.put('/smv-master/:id', async (req, res, next) => {
     const smvType = String(req.body?.smvType || existing.smvType).trim();
     if (await SmvMaster.findOne({ smvType, _id: { $ne: existing._id } })) return res.status(409).json({ error: 'SMV type already exists' });
     existing.smvType = smvType;
+    existing.styleNumber = req.body.styleNumber ?? existing.styleNumber;
+    existing.ioNumber = req.body.ioNumber ?? existing.ioNumber;
+    existing.poNumber = req.body.poNumber ?? existing.poNumber;
+    existing.colors = req.body.colors === undefined ? existing.colors : normalizeStyleColors(req.body.colors);
     existing.rows = await normalizeSmvRows(req.body.rows || []);
     await existing.save();
     res.json(existing);
   } catch (err) {
-    if (err.message.startsWith('Row ') || err.message === 'SMV rows must be an array') return res.status(400).json({ error: err.message });
+    if (err.message.startsWith('Row ') || err.message.startsWith('Color ') || err.message === 'Colors must be an array' || err.message === 'SMV rows must be an array') return res.status(400).json({ error: err.message });
     next(err);
   }
 });

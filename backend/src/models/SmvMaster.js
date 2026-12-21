@@ -13,6 +13,10 @@ const smvOperationRowSchema = new mongoose.Schema({
 
 const smvMasterSchema = new mongoose.Schema({
   smvType: { type: String, required: true, unique: true, trim: true },
+  styleNumber: { type: String, default: '', trim: true },
+  ioNumber: { type: String, default: '', trim: true },
+  poNumber: { type: String, default: '', trim: true },
+  colors: [{ color: { type: String, trim: true }, quantity: { type: Number, min: 0, default: 0 } }],
   rows: { type: [smvOperationRowSchema], default: [] }
 }, { timestamps: true });
 

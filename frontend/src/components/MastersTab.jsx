@@ -6,7 +6,7 @@ import SmvMasterSection from './SmvMasterSection';
 import ThreadConsumptionSection from './ThreadConsumptionSection';
 
 const MASTER_TABS = [
-  { id: 'smv', label: 'SMV Master', icon: Clock3 },
+  { id: 'smv', label: 'Styles', icon: Clock3 },
   { id: 'operations', label: 'Operation Master', icon: Wrench },
   { id: 'ob-thread', label: 'OB & Thread Consumption', icon: Layers }
 ];
