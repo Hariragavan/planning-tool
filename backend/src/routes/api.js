@@ -787,27 +787,65 @@ router.post('/production/sync-rollover', async (req, res, next) => {
     const live = await getLiveProduction(targetDate);
     const rows = Array.isArray(live?.rows) ? live.rows : [];
 
-    const schedules = await Schedule.find({ process: 'Sewing' }).sort({ lineId: 1, position: 1 });
-    const orders = await Order.find({}).lean();
+    const [schedules, orders, lines] = await Promise.all([
+      Schedule.find({ process: 'Sewing' }).sort({ lineId: 1, position: 1 }),
+      Order.find({}).lean(),
+      Line.find({}).lean()
+    ]);
     const orderByOc = new Map(orders.map((o) => [o.ocNo, o]));
+    const lineById = new Map(lines.map((l) => [l.id, l]));
 
     let updatedCount = 0;
+    let createdCount = 0;
     const details = [];
 
     for (const row of rows) {
       const lineMatch = String(row.lineNo || '').match(/\d+/);
       const lineId = lineMatch ? Number(lineMatch[0]) : null;
-      const styleKey = String(row.styleNo || '').trim().toLowerCase();
+      const styleRaw = String(row.styleNo || '').trim();
+      const styleKey = styleRaw.toLowerCase();
       const actualPieces = Number(row.totalPieces || 0);
       if (!lineId || !styleKey) continue;
 
-      const sched = schedules.find((s) => {
+      let sched = schedules.find((s) => {
         if (s.lineId !== lineId) return false;
         const ord = orderByOc.get(s.ocNo);
         const sStyle = String(ord?.style || s.ocNo || '').trim().toLowerCase();
         return sStyle === styleKey || s.ocNo.toLowerCase() === styleKey;
       });
-      if (!sched) continue;
+
+      if (!sched) {
+        let ord = orderByOc.get(styleRaw);
+        if (!ord) {
+          ord = await Order.create({
+            ocNo: styleRaw,
+            style: styleRaw,
+            buyer: 'LIVE',
+            qty: 1000,
+            ordQty: 1000,
+            prodQty: 1000,
+            bal: 1000,
+            delDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+            status: 'Open'
+          });
+          orderByOc.set(styleRaw, ord);
+        }
+        const lineObj = lineById.get(lineId);
+        const defaultDaily = lineObj?.cap?.Sewing || 1000;
+        const pos = schedules.filter((s) => s.lineId === lineId).length;
+        sched = await Schedule.create({
+          process: 'Sewing',
+          lineId,
+          position: pos,
+          ocNo: ord.ocNo,
+          qty: 1000,
+          daily: defaultDaily,
+          mp: lineObj?.mp || 30,
+          startDate: targetDate
+        });
+        schedules.push(sched);
+        createdCount++;
+      }
 
       const dailyTarget = Number(sched.daily || 0);
       if (dailyTarget <= 0) continue;

@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Clock3, Layers, Wrench } from 'lucide-react';
-import OperationBulletinSection from './OperationBulletinSection';
 import OperationMasterSection from './OperationMasterSection';
 import SmvMasterSection from './SmvMasterSection';
-import ThreadConsumptionSection from './ThreadConsumptionSection';
+import ObtcChartSection from './ObtcChartSection';
 
 const MASTER_TABS = [
   { id: 'smv', label: 'SMV Master', icon: Clock3 },
@@ -41,21 +40,7 @@ export default function MastersTab({ onToast }) {
 
       {activeTab === 'smv' && <SmvMasterSection onToast={onToast} />}
       {activeTab === 'operations' && <OperationMasterSection onToast={onToast} />}
-      {activeTab === 'ob-thread' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-            {[
-              { id: 'ob', label: 'Operation Bulletin' },
-              { id: 'thread', label: 'Thread Consumption' }
-            ].map((item) => (
-              <button key={item.id} type="button" onClick={() => setObThreadTab(item.id)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${obThreadTab === item.id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-          {obThreadTab === 'ob' ? <OperationBulletinSection onToast={onToast} /> : <ThreadConsumptionSection onToast={onToast} />}
-        </div>
-      )}
+      {activeTab === 'ob-thread' && <ObtcChartSection onToast={onToast} />}
     </section>
   );
 }

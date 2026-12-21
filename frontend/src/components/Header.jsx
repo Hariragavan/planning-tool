@@ -26,7 +26,6 @@ const NAV_GROUPS = [
     items: [
       { id: 'excel', label: 'Excel Import', icon: FileSpreadsheet },
       { id: 'planning', label: 'Line Planning', icon: CalendarDays },
-      { id: 'planning-form', label: 'Planning', icon: CalendarDays },
       { id: 'studio', label: 'Visual Planning', icon: Boxes },
       { id: 'ai', label: 'AI Assistant', icon: Sparkles }
     ]
