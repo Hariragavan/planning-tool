@@ -21,7 +21,6 @@ import AlertsTab from './components/AlertsTab';
 import ReportsTab from './components/ReportsTab';
 import MasterSettingsTab from './components/MasterSettingsTab';
 import MastersTab from './components/MastersTab';
-import PlanningFormTab from './components/PlanningFormTab';
 import {
   DelayAlertOverlay,
   EditScheduledModal,
@@ -331,10 +330,6 @@ export default function App() {
       >
         {activeTab === 'dashboard' && (
           <DashboardTab state={state} onNavigate={setActiveTab} />
-        )}
-
-        {activeTab === 'planning-form' && (
-          <PlanningFormTab state={state} onToast={showToast} />
         )}
 
         {activeTab === 'planning' && (
