@@ -11,6 +11,7 @@ import {
 import LoginPage from './components/LoginPage';
 import Header from './components/Header';
 import DashboardTab from './components/DashboardTab';
+import TodayFloorTab from './components/TodayFloorTab';
 import LinePlanningTab from './components/LinePlanningTab';
 import ProductionMonitoringTab from './components/ProductionMonitoringTab';
 import PlanDailyTab from './components/PlanDailyTab';
@@ -21,6 +22,7 @@ import AlertsTab from './components/AlertsTab';
 import ReportsTab from './components/ReportsTab';
 import MasterSettingsTab from './components/MasterSettingsTab';
 import MastersTab from './components/MastersTab';
+import MonthlyWorkspaceTab from './components/MonthlyWorkspaceTab';
 import {
   DelayAlertOverlay,
   EditScheduledModal,
@@ -329,7 +331,11 @@ export default function App() {
         style={{ marginLeft: sidebarExpanded ? 256 : 76 }}
       >
         {activeTab === 'dashboard' && (
-          <DashboardTab state={state} onNavigate={setActiveTab} />
+          <TodayFloorTab state={state} onRefreshState={refreshState} onNavigate={setActiveTab} />
+        )}
+
+        {activeTab === 'monthly-workspace' && (
+          <MonthlyWorkspaceTab state={state} onToast={showToast} />
         )}
 
         {activeTab === 'planning' && (
@@ -350,6 +356,7 @@ export default function App() {
               onDropStyleOnLine={handleDropStyleOnLine}
               onUpdateLineCap={handleUpdateLineCap}
               onEditScheduledBar={handleOpenEditScheduled}
+              onRefreshState={refreshState}
             />
             <PlanDailyTab
               state={state}

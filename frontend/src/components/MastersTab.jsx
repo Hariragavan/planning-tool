@@ -3,11 +3,13 @@ import { Clock3, Layers, Wrench } from 'lucide-react';
 import OperationMasterSection from './OperationMasterSection';
 import SmvMasterSection from './SmvMasterSection';
 import ObtcChartSection from './ObtcChartSection';
+import CapacityMaterialSection from './CapacityMaterialSection';
 
 const MASTER_TABS = [
   { id: 'smv', label: 'Styles', icon: Clock3 },
   { id: 'operations', label: 'Operation Master', icon: Wrench },
-  { id: 'ob-thread', label: 'OB & Thread Consumption', icon: Layers }
+  { id: 'ob-thread', label: 'OB & Thread Consumption', icon: Layers },
+  { id: 'cap-mat', label: 'Efficiency & Materials', icon: Layers }
 ];
 
 export default function MastersTab({ onToast }) {
@@ -41,6 +43,7 @@ export default function MastersTab({ onToast }) {
       {activeTab === 'smv' && <SmvMasterSection onToast={onToast} />}
       {activeTab === 'operations' && <OperationMasterSection onToast={onToast} />}
       {activeTab === 'ob-thread' && <ObtcChartSection onToast={onToast} />}
+      {activeTab === 'cap-mat' && <CapacityMaterialSection onToast={onToast} />}
     </section>
   );
 }

@@ -20,6 +20,10 @@ import OperationBulletin from '../models/OperationBulletin.js';
 import OperationMaster from '../models/OperationMaster.js';
 import SamMaster from '../models/SamMaster.js';
 import StyleMaster from '../models/StyleMaster.js';
+import MonthlyProductionPlan from '../models/MonthlyProductionPlan.js';
+import EfficiencyProfile from '../models/EfficiencyProfile.js';
+import MaterialItem from '../models/MaterialItem.js';
+import TnaActivity from '../models/TnaActivity.js';
 import Unit from '../models/Unit.js';
 import MachineMaster from '../models/MachineMaster.js';
 import SmvMaster from '../models/SmvMaster.js';
@@ -800,11 +804,11 @@ router.post('/production/sync-rollover', async (req, res, next) => {
     const details = [];
 
     for (const row of rows) {
-      const lineMatch = String(row.lineNo || '').match(/\d+/);
+      const lineMatch = String(row.lineId || row.lineNo || '').match(/\d+/);
       const lineId = lineMatch ? Number(lineMatch[0]) : null;
-      const styleRaw = String(row.styleNo || '').trim();
+      const styleRaw = String(row.style || row.styleNo || '').trim();
       const styleKey = styleRaw.toLowerCase();
-      const actualPieces = Number(row.totalPieces || 0);
+      const actualPieces = Number(row.totalPcs ?? row.totalPieces ?? 0);
       if (!lineId || !styleKey) continue;
 
       let sched = schedules.find((s) => {
@@ -1984,6 +1988,326 @@ router.patch('/style-master/:id/status', async (req, res, next) => {
     item.status = item.status === 'Active' ? 'Inactive' : 'Active';
     await item.save();
     res.json(item);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Monthly Production Planning Workspace
+router.get('/monthly-plans', async (req, res, next) => {
+  try {
+    const plans = await MonthlyProductionPlan.find({}).sort({ createdAt: -1 }).lean();
+    res.json(plans);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/monthly-plans', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const planName = String(b.planName || '').trim();
+    const month = Number(b.month);
+    const year = Number(b.year);
+    const factory = String(b.factory || 'HO').trim();
+    if (!planName || !month || !year || !b.startDate || !b.endDate) {
+      return res.status(400).json({ error: 'Plan Name, Month, Year, Start Date, and End Date are required' });
+    }
+    const dup = await MonthlyProductionPlan.findOne({ month, year, factory, status: { $in: ['Confirmed', 'Active'] } });
+    if (dup) {
+      return res.status(409).json({ error: `An active/confirmed plan (${dup.planName}) already exists for ${month}/${year} (${factory})` });
+    }
+    const created = await MonthlyProductionPlan.create({
+      planName,
+      month,
+      year,
+      startDate: b.startDate,
+      endDate: b.endDate,
+      factory,
+      floor: String(b.floor || 'Floor 1').trim(),
+      status: 'Draft',
+      createdBy: String(b.createdBy || 'admin'),
+      allocations: Array.isArray(b.allocations) ? b.allocations : []
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/monthly-plans/:id', async (req, res, next) => {
+  try {
+    const plan = await MonthlyProductionPlan.findById(req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Monthly plan not found' });
+    const b = req.body || {};
+    if (Array.isArray(b.allocations)) plan.allocations = b.allocations;
+    if (b.status && ['Draft', 'Calculated'].includes(b.status)) plan.status = b.status;
+    await plan.save();
+    res.json(plan);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/monthly-plans/:id/confirm', async (req, res, next) => {
+  try {
+    const plan = await MonthlyProductionPlan.findById(req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Monthly plan not found' });
+    if (plan.baseline.length === 0) {
+      plan.baseline = plan.allocations.map((a) => ({
+        lineId: a.lineId,
+        styleNumber: a.styleNumber,
+        plannedQty: a.plannedQty,
+        dailyTarget: a.dailyTarget,
+        allocatedManpower: a.allocatedManpower,
+        startDate: a.startDate,
+        endDate: a.endDate
+      }));
+    }
+    plan.status = 'Confirmed';
+    await plan.save();
+    res.json(plan);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/monthly-plans/:id/sync-iot', async (req, res, next) => {
+  try {
+    const plan = await MonthlyProductionPlan.findById(req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Monthly plan not found' });
+
+    const targetDate = req.body?.date || new Date().toISOString().slice(0, 10);
+    const live = await getLiveProduction(targetDate);
+    const rows = Array.isArray(live?.rows) ? live.rows : [];
+
+    const unmatchedIot = [];
+    for (const r of rows) {
+      const lineId = Number(String(r.lineId || r.lineNo || '').match(/\d+/)?.[0] || 0);
+      const styleKey = String(r.style || r.styleNo || '').trim().toLowerCase();
+      const actual = Number(r.totalPcs ?? r.totalPieces ?? 0);
+      if (!lineId || !styleKey) continue;
+
+      const alloc = plan.allocations.find(
+        (a) => a.lineId === lineId && a.styleNumber.toLowerCase() === styleKey
+      );
+      if (!alloc) {
+        unmatchedIot.push({ lineId, style: r.style || r.styleNo, actual, status: 'Unplanned Production' });
+        continue;
+      }
+      alloc.actualQty = actual;
+      const target = Number(alloc.dailyTarget || 0);
+      if (target > 0 && actual < target) {
+        const remaining = Math.max(0, alloc.plannedQty - actual);
+        const extraDays = Math.ceil(remaining / target);
+        const suggestedEnd = new Date(new Date(alloc.startDate).getTime() + extraDays * 86400000).toISOString().slice(0, 10);
+        if (suggestedEnd > alloc.endDate) {
+          plan.rescheduleSuggestions.push({
+            lineId: alloc.lineId,
+            styleNumber: alloc.styleNumber,
+            originalStart: alloc.startDate,
+            originalEnd: alloc.endDate,
+            suggestedStart: alloc.startDate,
+            suggestedEnd,
+            reason: `IoT actual (${actual}) < daily target (${target}); ${remaining} pcs remaining`,
+            status: 'Pending'
+          });
+        }
+      }
+    }
+
+    await plan.save();
+    res.json({ plan, unmatchedIot, liveDate: targetDate });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/monthly-plans/:id/suggestions/:sugId', async (req, res, next) => {
+  try {
+    const plan = await MonthlyProductionPlan.findById(req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Monthly plan not found' });
+    const sug = plan.rescheduleSuggestions.id(req.params.sugId);
+    if (!sug) return res.status(404).json({ error: 'Suggestion not found' });
+
+    const action = req.body?.status;
+    if (!['Approved', 'Rejected'].includes(action)) return res.status(400).json({ error: 'Invalid status' });
+
+    sug.status = action;
+    sug.reviewedBy = String(req.body?.reviewedBy || 'admin');
+    sug.reviewedAt = new Date();
+
+    if (action === 'Approved') {
+      const alloc = plan.allocations.find((a) => a.lineId === sug.lineId && a.styleNumber === sug.styleNumber);
+      if (alloc) {
+        const origEnd = alloc.endDate;
+        alloc.endDate = req.body?.suggestedEnd || sug.suggestedEnd;
+        plan.revisions.push({
+          revisionNumber: plan.revisions.length + 1,
+          styleNumber: sug.styleNumber,
+          lineId: sug.lineId,
+          originalValue: origEnd,
+          revisedValue: alloc.endDate,
+          reason: sug.reason,
+          approvedBy: sug.reviewedBy
+        });
+      }
+    }
+    await plan.save();
+    res.json(plan);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Efficiency Profiles (Learning Curve & Changeover)
+router.get('/efficiency-profiles', async (req, res, next) => {
+  try {
+    res.json(await EfficiencyProfile.find({}).sort({ profileName: 1 }).lean());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/efficiency-profiles', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    if (!b.profileName) return res.status(400).json({ error: 'Profile Name is required' });
+    const created = await EfficiencyProfile.create(b);
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Material Master & Inventory
+router.get('/materials', async (req, res, next) => {
+  try {
+    res.json(await MaterialItem.find({}).sort({ materialCode: 1 }).lean());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/materials', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    if (!b.materialCode || !b.materialName) return res.status(400).json({ error: 'Material Code and Name are required' });
+    const created = await MaterialItem.create(b);
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/materials/:id', async (req, res, next) => {
+  try {
+    const updated = await MaterialItem.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    if (!updated) return res.status(404).json({ error: 'Material not found' });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Phase 5: MRP (Material Requirements Planning)
+router.get('/mrp/requirements', async (req, res, next) => {
+  try {
+    const [schedules, orders, materials, threadCons] = await Promise.all([
+      Schedule.find({ process: 'Sewing' }).lean(),
+      Order.find({}).lean(),
+      MaterialItem.find({ status: 'Active' }).lean(),
+      StyleThreadConsumption.find({}).lean()
+    ]);
+
+    const orderByOc = new Map(orders.map((o) => [o.ocNo, o]));
+    const threadByStyle = new Map();
+    for (const t of threadCons) {
+      const k = String(t.styleNumber || '').trim().toLowerCase();
+      threadByStyle.set(k, (threadByStyle.get(k) || 0) + (Number(t.approvedConsumption) || 0));
+    }
+
+    let totalThreadDemand = 0;
+    for (const s of schedules) {
+      const ord = orderByOc.get(s.ocNo);
+      const st = String(ord?.style || s.ocNo || '').trim().toLowerCase();
+      totalThreadDemand += (threadByStyle.get(st) || 0) * (Number(s.qty) || 0);
+    }
+
+    const rows = materials.map((m) => {
+      const demand = m.category === 'Thread' ? Number(totalThreadDemand.toFixed(2)) : 0;
+      const netAvailable = Math.max(0, (Number(m.availableStock) || 0) - (Number(m.reservedStock) || 0));
+      const shortage = Math.max(0, demand - netAvailable);
+      return {
+        ...m,
+        demand,
+        netAvailable,
+        shortage,
+        readinessPct: demand > 0 ? Math.min(100, Math.round((netAvailable / demand) * 100)) : 100
+      };
+    });
+
+    res.json({ totalThreadDemand: Number(totalThreadDemand.toFixed(2)), rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Phase 5: Pre-Production Critical Path (T&A)
+router.get('/tna-activities', async (req, res, next) => {
+  try {
+    res.json(await TnaActivity.find({}).sort({ plannedCompletion: 1 }).lean());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/tna-activities', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    if (!b.ocNo || !b.styleNumber || !b.activityName) {
+      return res.status(400).json({ error: 'OC No, Style Number, and Activity Name are required' });
+    }
+    const created = await TnaActivity.create(b);
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Phase 8: What-If Scenario Simulator (Isolated, does not modify live plan)
+router.post('/monthly-plans/:id/scenario', async (req, res, next) => {
+  try {
+    const plan = await MonthlyProductionPlan.findById(req.params.id).lean();
+    if (!plan) return res.status(404).json({ error: 'Monthly plan not found' });
+
+    const effDeltaPct = Number(req.body?.efficiencyDeltaPct || 0);
+    const mpDeltaPct = Number(req.body?.manpowerDeltaPct || 0);
+
+    const originalTotal = (plan.allocations || []).reduce((s, a) => s + (Number(a.plannedQty) || 0), 0);
+    const simulatedAllocs = (plan.allocations || []).map((a) => {
+      const simEff = Math.max(10, Math.min(100, (Number(a.efficiency) || 70) + effDeltaPct));
+      const simMp = Math.max(1, Math.round((Number(a.allocatedManpower) || 15) * (1 + mpDeltaPct / 100)));
+      const sam = Number(a.sam) || 1;
+      const mins = Number(a.workingMinutes) || 480;
+      const simDaily = Math.max(1, Math.round((simMp * mins * (simEff / 100)) / sam));
+      const simDays = Math.max(1, Math.ceil((Number(a.plannedQty) || 0) / simDaily));
+      return {
+        lineId: a.lineId,
+        styleNumber: a.styleNumber,
+        originalDaily: a.dailyTarget,
+        simulatedDaily: simDaily,
+        simulatedDays: simDays
+      };
+    });
+
+    res.json({
+      planName: plan.planName,
+      originalTotal,
+      efficiencyDeltaPct: effDeltaPct,
+      manpowerDeltaPct: mpDeltaPct,
+      simulatedAllocs
+    });
   } catch (err) {
     next(err);
   }
