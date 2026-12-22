@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Calendar, Layers, Plus, Search, RefreshCw, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
+import { Calendar, Layers, Plus, Search, RefreshCw, Sparkles, CheckCircle2, Upload } from 'lucide-react';
 import { api } from '../api/client';
 import {
   PLAN_START_ISO,
@@ -22,7 +23,8 @@ export default function LinePlanner({
   onOpenQuickStyle,
   onDropStyleOnLine,
   onUpdateLineCap,
-  onEditScheduledBar
+  onEditScheduledBar,
+  onRefreshState
 }) {
   const activeProcess = 'Sewing';
   const [draggedOcNo, setDraggedOcNo] = useState(null);
@@ -31,6 +33,140 @@ export default function LinePlanner({
   const [syncMsg, setSyncMsg] = useState('');
   const [liveStyleKeys, setLiveStyleKeys] = useState(null);
 
+  // Master-Driven Guided Planner state
+  const [showPlanner, setShowPlanner] = useState(false);
+  const [planStyle, setPlanStyle] = useState('');
+  const [planQty, setPlanQty] = useState(1000);
+  const [planStart, setPlanStart] = useState(new Date().toISOString().slice(0, 10));
+  const [planDelDate, setPlanDelDate] = useState(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
+  const [planLineId, setPlanLineId] = useState('1');
+  const [planDaily, setPlanDaily] = useState(800);
+  const [masterInfo, setMasterInfo] = useState(null);
+  const [placingPlan, setPlacingPlan] = useState(false);
+  const linePlanFileRef = useRef(null);
+
+  const handleImportLinePlanExcel = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setSyncingIot(true);
+    setSyncMsg('');
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+      // Detect LINE - 1 .. LINE - 6 blocks (each 4 cols: IO.NO, STYLE NO, ORDER QTY, PLAN QTY)
+      const lineBlocks = [];
+      const row0 = matrix[0] || [];
+      row0.forEach((cell, colIdx) => {
+        const m = String(cell || '').toUpperCase().match(/LINE\s*-?\s*(\d+)/);
+        if (m) lineBlocks.push({ lineId: Number(m[1]), col: colIdx });
+      });
+
+      const seen = new Map();
+      for (let r = 2; r < matrix.length; r++) {
+        const row = matrix[r] || [];
+        for (const blk of lineBlocks) {
+          const ioNo = String(row[blk.col] || '').trim();
+          const styleNo = String(row[blk.col + 1] || '').trim();
+          const orderQty = Number(row[blk.col + 2]) || 0;
+          const planQty = Number(row[blk.col + 3]) || 0;
+          if (!styleNo || orderQty <= 0) continue;
+          const key = `${blk.lineId}-${ioNo || styleNo}`;
+          if (!seen.has(key)) {
+            seen.set(key, { lineId: blk.lineId, ocNo: styleNo, style: styleNo, qty: orderQty, daily: planQty || 500 });
+          }
+        }
+      }
+
+      let count = 0;
+      for (const item of seen.values()) {
+        await api.createOrder({
+          ocNo: item.ocNo,
+          style: item.style,
+          buyer: 'LINE-PLAN',
+          qty: item.qty,
+          ordQty: item.qty,
+          prodQty: item.qty,
+          bal: item.qty,
+          delDate: new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10),
+          status: 'Open'
+        }).catch(() => {});
+        await api.assignSchedule({
+          process: activeProcess,
+          lineId: item.lineId,
+          ocNo: item.ocNo,
+          qty: item.qty,
+          daily: item.daily,
+          mp: 30,
+          startDate: PLAN_START_ISO
+        }).catch(() => {});
+        count++;
+      }
+      setSyncMsg(`Imported ${count} line-style schedules from Excel`);
+      if (onRefreshState) await onRefreshState();
+    } catch (err) {
+      setSyncMsg(err.message || 'Line Plan Excel import failed');
+    } finally {
+      setSyncingIot(false);
+    }
+  };
+
+  const handleFetchMasterForPlan = async (styleVal) => {
+    const s = String(styleVal || planStyle).trim();
+    if (!s) return;
+    try {
+      const res = await api.getSmartSetup(s, planLineId);
+      setMasterInfo(res);
+      const sam = Number(res?.capacity?.totalObSam || 0);
+      const ops = Number(res?.manpower?.requiredOperators || 15);
+      if (sam > 0) {
+        setPlanDaily(Math.round(((ops * 600) / sam) * 0.7));
+      }
+    } catch {
+      setMasterInfo(null);
+    }
+  };
+
+  const handlePlaceOnGantt = async (e) => {
+    e.preventDefault();
+    if (!planStyle.trim()) return;
+    setPlacingPlan(true);
+    try {
+      await api.createOrder({
+        ocNo: planStyle.trim(),
+        style: planStyle.trim(),
+        buyer: masterInfo?.styleInfo?.buyer || 'PLAN',
+        qty: Number(planQty) || 1000,
+        ordQty: Number(planQty) || 1000,
+        prodQty: Number(planQty) || 1000,
+        bal: Number(planQty) || 1000,
+        delDate: planDelDate,
+        status: 'Open'
+      });
+      await api.assignSchedule({
+        process: activeProcess,
+        lineId: Number(planLineId),
+        ocNo: planStyle.trim(),
+        qty: Number(planQty) || 1000,
+        daily: Number(planDaily) || 800,
+        mp: Number(masterInfo?.manpower?.requiredOperators || 30),
+        startDate: planStart
+      });
+      setShowPlanner(false);
+      setPlanStyle('');
+      setMasterInfo(null);
+      setSyncMsg(`Placed ${planStyle.trim()} on Line ${planLineId} starting ${planStart}`);
+      if (onRefreshState) await onRefreshState();
+    } catch (err) {
+      setSyncMsg(err.message || 'Failed to place on Gantt');
+    } finally {
+      setPlacingPlan(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -38,7 +174,7 @@ export default function LinePlanner({
         const live = await api.getLiveProduction();
         const rows = Array.isArray(live?.rows) ? live.rows : [];
         if (active && rows.length > 0) {
-          setLiveStyleKeys(new Set(rows.map((r) => String(r.styleNo || '').trim().toLowerCase()).filter(Boolean)));
+          setLiveStyleKeys(new Set(rows.map((r) => String(r.style || r.styleNo || '').trim().toLowerCase()).filter(Boolean)));
         }
       } catch {
         // ignore if live API unavailable
@@ -61,7 +197,7 @@ export default function LinePlanner({
     try {
       const res = await api.syncLiveRollover();
       setSyncMsg(`IoT Synced (${res.liveDate}): ${res.updatedCount} style(s) rolled over`);
-      window.location.reload();
+      if (onRefreshState) await onRefreshState();
     } catch (err) {
       setSyncMsg(err.message || 'IoT sync failed');
     } finally {
@@ -72,7 +208,7 @@ export default function LinePlanner({
   const handleAutoSchedule = async (ocNo) => {
     try {
       await api.autoScheduleStyle({ ocNo, process: activeProcess });
-      window.location.reload();
+      if (onRefreshState) await onRefreshState();
     } catch (err) {
       setSyncMsg(err.message || 'Auto-schedule failed');
     }
@@ -165,6 +301,24 @@ export default function LinePlanner({
             <Calendar className="w-3.5 h-3.5 text-blue-600" />
             Plan Start: <strong className="text-slate-900">{isoToDDMMYYYY(PLAN_START_ISO)}</strong> (Sundays & Holidays Auto-Skipped)
           </span>
+          <button
+            type="button"
+            onClick={() => linePlanFileRef.current?.click()}
+            disabled={syncingIot}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900 disabled:opacity-50"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Import Line Plan Excel
+          </button>
+          <input ref={linePlanFileRef} type="file" accept=".xlsx,.xls" onChange={handleImportLinePlanExcel} className="hidden" />
+          <button
+            type="button"
+            onClick={() => setShowPlanner((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {showPlanner ? 'Close New Plan' : 'New Style Plan (Master)'}
+          </button>
           <button
             type="button"
             onClick={handleSyncIotRollover}
